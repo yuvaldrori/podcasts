@@ -84,7 +84,7 @@ class PlaybackService : MediaLibraryService() {
             controller: MediaSession.ControllerInfo
         ): MediaSession.ConnectionResult {
             val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
-                .add(SessionCommand(Constants.COMMAND_REWIND_10, Bundle.EMPTY))
+                .add(SessionCommand(Constants.COMMAND_REWIND_30, Bundle.EMPTY))
                 .add(SessionCommand(Constants.COMMAND_SKIP_30, Bundle.EMPTY))
                 .build()
 
@@ -99,9 +99,9 @@ class PlaybackService : MediaLibraryService() {
         override fun onPostConnect(session: MediaSession, controller: MediaSession.ControllerInfo) {
             val customLayout = listOf(
                 CommandButton.Builder(CommandButton.ICON_UNDEFINED)
-                    .setDisplayName("Rewind 10s")
+                    .setDisplayName("Rewind 30s")
                     .setCustomIconResId(android.R.drawable.ic_media_rew)
-                    .setSessionCommand(SessionCommand(Constants.COMMAND_REWIND_10, Bundle.EMPTY))
+                    .setSessionCommand(SessionCommand(Constants.COMMAND_REWIND_30, Bundle.EMPTY))
                     .build(),
                 CommandButton.Builder(CommandButton.ICON_UNDEFINED)
                     .setDisplayName("Skip 30s")
@@ -119,7 +119,7 @@ class PlaybackService : MediaLibraryService() {
             args: Bundle
         ): ListenableFuture<SessionResult> {
             when (customCommand.customAction) {
-                Constants.COMMAND_REWIND_10 -> seekBackward(Constants.REWIND_10_MS)
+                Constants.COMMAND_REWIND_30 -> seekBackward(Constants.REWIND_30_MS)
                 Constants.COMMAND_SKIP_30 -> seekForward(Constants.SKIP_30_MS)
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))

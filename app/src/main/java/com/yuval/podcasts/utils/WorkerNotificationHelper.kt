@@ -5,9 +5,13 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ServiceInfo
+import androidx.annotation.VisibleForTesting
 import androidx.work.ForegroundInfo
+import java.util.concurrent.ConcurrentHashMap
 
 object WorkerNotificationHelper {
+    private val createdChannels = ConcurrentHashMap<String, Boolean>()
+
     fun createForegroundInfo(
         context: Context,
         notificationId: Int,
@@ -19,13 +23,16 @@ object WorkerNotificationHelper {
         maxProgress: Int,
         isIndeterminate: Boolean = maxProgress == 0
     ): ForegroundInfo {
-        val channel = NotificationChannel(
-            channelId,
-            channelName,
-            NotificationManager.IMPORTANCE_LOW
-        )
-        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        notificationManager.createNotificationChannel(channel)
+        createdChannels.computeIfAbsent(channelId) {
+            val channel = NotificationChannel(
+                channelId,
+                channelName,
+                NotificationManager.IMPORTANCE_LOW
+            )
+            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            notificationManager.createNotificationChannel(channel)
+            true
+        }
 
         val notification = Notification.Builder(context, channelId)
             .setContentTitle(title)
@@ -36,5 +43,10 @@ object WorkerNotificationHelper {
             .build()
 
         return ForegroundInfo(notificationId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+    }
+
+    @VisibleForTesting
+    internal fun resetCreatedChannels() {
+        createdChannels.clear()
     }
 }

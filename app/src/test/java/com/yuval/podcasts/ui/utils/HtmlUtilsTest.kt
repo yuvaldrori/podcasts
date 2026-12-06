@@ -1,7 +1,10 @@
 package com.yuval.podcasts.ui.utils
 
 import android.text.Html
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -15,6 +18,7 @@ class HtmlUtilsTest {
     fun toAnnotatedString_validatesUrlSchemes() {
         val html = """
             <a href="https://example.com">Safe Link</a>
+            <a href="HTTPS://UPPER.EXAMPLE.COM">Uppercase Safe Link</a>
             <a href="http://example.com">Insecure but allowed</a>
             <a href="mailto:test@example.com">Mailto allowed</a>
             <a href="javascript:alert('evil')">Javascript BLOCKED</a>
@@ -24,18 +28,37 @@ class HtmlUtilsTest {
         val spanned = Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT)
         val annotated = spanned.toAnnotatedString()
         
-        val urlAnnotations = annotated.getStringAnnotations("URL", 0, annotated.length)
+        val linkAnnotations = annotated.getLinkAnnotations(0, annotated.length)
+            .mapNotNull { it.item as? LinkAnnotation.Url }
         
-        // Should only have 3 annotations (https, http, mailto)
-        assertEquals(3, urlAnnotations.size)
+        // Should only have 4 annotations (https, HTTPS, http, mailto)
+        assertEquals(4, linkAnnotations.size)
         
-        assertTrue(urlAnnotations.any { it.item == "https://example.com" })
-        assertTrue(urlAnnotations.any { it.item == "http://example.com" })
-        assertTrue(urlAnnotations.any { it.item == "mailto:test@example.com" })
+        assertTrue(linkAnnotations.any { it.url == "https://example.com" })
+        assertTrue(linkAnnotations.any { it.url == "HTTPS://UPPER.EXAMPLE.COM" })
+        assertTrue(linkAnnotations.any { it.url == "http://example.com" })
+        assertTrue(linkAnnotations.any { it.url == "mailto:test@example.com" })
         
         // Javascript and Content should not be present
-        assertTrue(urlAnnotations.none { it.item.startsWith("javascript") })
-        assertTrue(urlAnnotations.none { it.item.startsWith("content") })
+        assertTrue(linkAnnotations.none { it.url.startsWith("javascript") })
+        assertTrue(linkAnnotations.none { it.url.startsWith("content") })
+        // Links must not hardcode Color.Blue so dynamic theme colors apply cleanly
+        assertTrue(annotated.spanStyles.none { it.item.color == Color.Blue })
+    }
+
+    @Test
+    fun withLinkColor_appliesThemeColorAndPreservesSpanStyles() {
+        val html = """<b>Bold</b> and <i>italic</i> <a href="https://example.com">Example</a> now"""
+        val annotated = Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT).toAnnotatedString()
+        val themedColor = Color(0xFF6750A4)
+
+        val styled = annotated.withLinkColor(themedColor)
+        val link = styled.getLinkAnnotations(0, styled.length).single().item as LinkAnnotation.Url
+
+        assertEquals("https://example.com", link.url)
+        assertEquals(themedColor, link.styles?.style?.color)
+        assertTrue(styled.spanStyles.any { it.item.fontWeight == FontWeight.Bold })
+        assertTrue(styled.spanStyles.any { it.item.fontStyle == FontStyle.Italic })
     }
 
     @Test

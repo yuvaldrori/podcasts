@@ -2,20 +2,54 @@ package com.yuval.podcasts.ui.navigation
 
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Subscriptions
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Subscriptions
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.yuval.podcasts.R
 import kotlinx.serialization.Serializable
 
-// Bottom Navigation items
-sealed class BottomNavItem(val route: Any, @get:StringRes val titleRes: Int, val icon: ImageVector, val tag: String) {
-    object Queue : BottomNavItem(QueueScreenRoute, R.string.queue_title, Icons.AutoMirrored.Filled.List, "queue")
-    object NewEpisodes : BottomNavItem(NewEpisodesScreenRoute, R.string.new_episodes_title, Icons.Default.Notifications, "new_episodes")
-    object Subscriptions : BottomNavItem(SubscriptionsScreenRoute, R.string.episodes_title, Icons.Default.Subscriptions, "subscriptions")
-    object Settings : BottomNavItem(SettingsScreenRoute, R.string.settings_title, Icons.Default.Settings, "settings")
+// Bottom Navigation items with M3 filled (selected) and outlined (unselected) icons
+sealed class BottomNavItem(
+    val route: Any,
+    @get:StringRes val titleRes: Int,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val tag: String
+) {
+    object Queue : BottomNavItem(
+        route = QueueScreenRoute,
+        titleRes = R.string.queue_title,
+        selectedIcon = Icons.AutoMirrored.Filled.QueueMusic,
+        unselectedIcon = Icons.AutoMirrored.Outlined.QueueMusic,
+        tag = "queue"
+    )
+    object NewEpisodes : BottomNavItem(
+        route = NewEpisodesScreenRoute,
+        titleRes = R.string.new_episodes_title,
+        selectedIcon = Icons.Filled.Notifications,
+        unselectedIcon = Icons.Outlined.Notifications,
+        tag = "new_episodes"
+    )
+    object Subscriptions : BottomNavItem(
+        route = SubscriptionsScreenRoute,
+        titleRes = R.string.episodes_title,
+        selectedIcon = Icons.Filled.Subscriptions,
+        unselectedIcon = Icons.Outlined.Subscriptions,
+        tag = "subscriptions"
+    )
+    object Settings : BottomNavItem(
+        route = SettingsScreenRoute,
+        titleRes = R.string.settings_title,
+        selectedIcon = Icons.Filled.Settings,
+        unselectedIcon = Icons.Outlined.Settings,
+        tag = "settings"
+    )
 }
 
 val bottomNavItems = listOf(

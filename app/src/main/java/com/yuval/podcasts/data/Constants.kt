@@ -9,16 +9,16 @@ object Constants {
     // Media & Playback
     const val DEFAULT_PLAYBACK_SPEED = 2.0f
     val SEEK_FORWARD_MS = 30.seconds.inWholeMilliseconds
-    val SEEK_BACKWARD_MS = 15.seconds.inWholeMilliseconds
+    val SEEK_BACKWARD_MS = 30.seconds.inWholeMilliseconds
     val SAVE_POSITION_INTERVAL_MS = 15.seconds.inWholeMilliseconds
     val NETWORK_TIMEOUT_MS = 30.seconds.inWholeMilliseconds.toInt()
     const val SEEK_POSITION_RESTORATION_THRESHOLD_MS = 2000L
     const val CAST_INIT_DELAY_MS = 2000L
     
-    const val COMMAND_REWIND_10 = "REWIND_10"
+    const val COMMAND_REWIND_30 = "REWIND_30"
     const val COMMAND_SKIP_30 = "SKIP_30"
     const val EXTRA_REMOTE_AUDIO_URL = "extra_remote_audio_url"
-    val REWIND_10_MS = 10.seconds.inWholeMilliseconds
+    val REWIND_30_MS = 30.seconds.inWholeMilliseconds
     val SKIP_30_MS = 30.seconds.inWholeMilliseconds
     const val VOLUME_BOOST_GAIN_MB = 600
 
@@ -30,16 +30,16 @@ object Constants {
     // UI Sizes
     const val COVER_SIZE_LIST_DP = 48
     const val COVER_SIZE_DETAIL_DP = 120
-    const val MINI_PLAYER_HEIGHT_DP = 56
-    const val PLAYER_ART_SIZE_DP = 40
-    const val PLAYER_BUTTON_MIN_SIZE_DP = 36
-    const val PLAYER_CONTROL_BUTTON_SIZE_DP = 44
-    const val PLAYER_CONTROL_ICON_SIZE_DP = 28
-    const val QUEUE_ACTION_BUTTON_SIZE_DP = 36
+    const val PLAYER_PLAY_BUTTON_SIZE_DP = 48
+    const val PLAYER_PLAY_ICON_SIZE_DP = 28
+    const val PLAYER_BUTTON_MIN_SIZE_DP = 48
+    const val PLAYER_CONTROL_BUTTON_SIZE_DP = 48
+    const val PLAYER_CONTROL_ICON_SIZE_DP = 24
+    const val QUEUE_ACTION_BUTTON_SIZE_DP = 48
     const val DOWNLOAD_STATUS_ICON_SIZE_DP = 14
     
     // Animation Durations
-    const val NAVIGATION_ANIMATION_MS = 0
+    const val NAVIGATION_ANIMATION_MS = 250
     
     // Mime Types
     const val MIME_TYPE_OPML = "text/x-opml"
@@ -84,11 +84,11 @@ object Constants {
 
     // WorkManager Throttling
     const val SYNC_PROGRESS_NOTIFICATION_THROTTLE_MS = 1000L
-    const val OPML_IMPORT_PROGRESS_NOTIFICATION_THROTTLE_MS = 500L
+    const val OPML_IMPORT_PROGRESS_NOTIFICATION_THROTTLE_MS = 1000L
     const val DOWNLOAD_PROGRESS_UI_THROTTLE_MS = 100L
     const val DOWNLOAD_PROGRESS_WORKER_THROTTLE_MS = 1000L
     const val DOWNLOAD_PROGRESS_NOTIFICATION_THROTTLE_MS = 1000L
-    const val DOWNLOAD_PROGRESS_NOTIFICATION_GLOBAL_MIN_INTERVAL_MS = 250L
+    const val WORKER_NOTIFICATION_GLOBAL_MIN_INTERVAL_MS = 1000L
     const val DOWNLOAD_PROGRESS_NOTIFICATION_INCREMENT_PERCENT = 5
     
     // Storage
@@ -120,6 +120,7 @@ object Constants {
 
     // Performance & Concurrency
     const val MAX_PARALLEL_REFRESHES = 3
+    const val MAX_PARALLEL_DOWNLOADS = 2
 
     // Logging
     const val LOG_DIR_NAME = "logs"

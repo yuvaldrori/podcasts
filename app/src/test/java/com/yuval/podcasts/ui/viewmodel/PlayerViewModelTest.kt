@@ -2,6 +2,7 @@ package com.yuval.podcasts.ui.viewmodel
 
 import com.yuval.podcasts.data.db.entity.Chapter
 import com.yuval.podcasts.data.db.entity.Episode
+import com.yuval.podcasts.data.db.entity.EpisodeWithPodcast
 import com.yuval.podcasts.data.db.entity.Podcast
 import com.yuval.podcasts.data.repository.PodcastRepository
 import com.yuval.podcasts.domain.usecase.EnqueueEpisodeUseCase
@@ -139,5 +140,62 @@ class PlayerViewModelTest {
                 albumTitle = "Podcast Title"
             )
         }
+    }
+
+    @Test
+    fun `playOrToggleEpisode toggles playback in place for the currently loaded episode`() = runTest {
+        every { playerManager.currentMediaId } returns MutableStateFlow("ep1")
+        val vm = PlayerViewModel(repository, playerManager, enqueueEpisodeUseCase, mainDispatcherRule.testDispatcher, mainDispatcherRule.testDispatcher)
+        val episode = Episode("ep1", "feed1", "Title", "Desc", "http://host/a.mp3", null, null, 0L, 0L, 0, null, false, 12_000L)
+
+        vm.playOrToggleEpisode(episode)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { playerManager.togglePlayPause() }
+        verify(exactly = 0) { playerManager.play(any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { playerManager.playQueue(any(), any(), any()) }
+    }
+
+    @Test
+    fun `playOrToggleEpisode plays full queue when episode is queued`() = runTest {
+        every { playerManager.currentMediaId } returns MutableStateFlow("other")
+        val podcast = Podcast("feed1", "Podcast Title", "Desc", "https://podcast.art/cover.png", "https://web.url")
+        val ep1 = Episode("ep1", "feed1", "Ep 1", "Desc", "http://host/1.mp3", null, null, 0L, 0L, 0, null, false, 0L)
+        val ep2 = Episode("ep2", "feed1", "Ep 2", "Desc", "http://host/2.mp3", null, null, 0L, 0L, 0, null, false, 15_000L)
+        val queue = listOf(EpisodeWithPodcast(ep1, podcast), EpisodeWithPodcast(ep2, podcast))
+        every { repository.listeningQueue } returns flowOf(queue)
+        val vm = PlayerViewModel(repository, playerManager, enqueueEpisodeUseCase, mainDispatcherRule.testDispatcher, mainDispatcherRule.testDispatcher)
+
+        vm.playOrToggleEpisode(ep2)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { playerManager.playQueue(queue, 1, 15_000L) }
+        verify(exactly = 0) { playerManager.play(any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `playOrToggleEpisode plays single item when episode is not queued`() = runTest {
+        every { playerManager.currentMediaId } returns MutableStateFlow(null)
+        every { repository.listeningQueue } returns flowOf(emptyList())
+        val podcast = Podcast("feed1", "Podcast Title", "Desc", "https://podcast.art/cover.png", "https://web.url")
+        val episode = Episode("ep9", "feed1", "Standalone", "Desc", "http://host/9.mp3", null, null, 0L, 0L, 0, null, false, 4_000L)
+        coEvery { repository.getPodcast("feed1") } returns podcast
+        val vm = PlayerViewModel(repository, playerManager, enqueueEpisodeUseCase, mainDispatcherRule.testDispatcher, mainDispatcherRule.testDispatcher)
+
+        vm.playOrToggleEpisode(episode)
+        advanceUntilIdle()
+
+        verify(exactly = 1) {
+            playerManager.play(
+                mediaId = "ep9",
+                uri = "http://host/9.mp3",
+                title = "Standalone",
+                imageUrl = "https://podcast.art/cover.png",
+                startPositionMs = 4_000L,
+                artist = "Podcast Title",
+                albumTitle = "Podcast Title"
+            )
+        }
+        verify(exactly = 0) { playerManager.playQueue(any(), any(), any()) }
     }
 }

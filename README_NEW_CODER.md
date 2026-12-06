@@ -12,7 +12,7 @@ The app uses **Jetpack Compose** for a declarative UI and **Hilt** for Dependenc
 *   **Screens**: Found in `ui/screens`. Each screen is a Compose function (e.g., `QueueScreen`, `SubscriptionsScreen`).
 *   **ViewModels**: Found in `ui/viewmodel`. These map data from the domain/repository layer to UI states. They expose `StateFlow`s that the Compose screens collect.
 *   **Components**: Reusable UI parts like `EpisodeItem`, `PodcastCover`, and the `UnifiedPlayer`.
-*   **Dynamic Theme**: The app uses `androidx.palette` to extract colors from podcast artwork, providing a personalized Material You experience.
+*   **Dynamic Theme**: The app uses a 5-bit RGB histogram + `material-color-utilities` (`Score` + `SchemeTonalSpot`) to extract colors from podcast artwork, providing a personalized Material You experience.
 
 ### 2. Domain Layer (`com.yuval.podcasts.domain.usecase`)
 This layer houses the core business logic. Use cases encapsulate specific, atomic actions (e.g., `EnqueueEpisodeUseCase`, `RemoveEpisodeUseCase`). This keeps ViewModels thin and makes complex logic highly testable.
@@ -30,7 +30,7 @@ Media playback is powered by **AndroidX Media3 (ExoPlayer)**.
 
 1.  **PlaybackService**: A foreground service extending `MediaSessionService`. 
     *   **Reactivity**: It uses a non-blocking `asListenableFuture` bridge to resolve media items.
-    *   **Interactive Notifications**: Supports custom commands (`REWIND_10`, `SKIP_30`) for enhanced lock-screen control.
+    *   **Interactive Notifications**: Supports custom commands (`REWIND_30`, `SKIP_30`) for enhanced lock-screen control.
     *   **Silence Trimming**: Toggled in real-time via `SettingsRepository` flows.
 2.  **PlayerManager**: A Singleton injected into ViewModels that communicates with the service via `MediaBrowser`.
 
@@ -50,7 +50,7 @@ The app uses **WorkManager** for asynchronous, guaranteed background tasks.
 *   **Min SDK:** 36 (Targets the latest Android environments).
 *   **Language:** Kotlin (Coroutines and Flow).
 *   **UI Toolkit:** Jetpack Compose & Material 3.
-*   **Theming:** Palette API for dynamic colors.
+*   **Theming:** Material 3 Expressive & `material-color-utilities` for dynamic colors.
 *   **Local Storage:** Room Database.
 *   **Media:** AndroidX Media3.
 *   **Performance:** Macrobenchmark for UI smoothness.

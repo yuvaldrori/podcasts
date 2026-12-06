@@ -21,7 +21,6 @@ kotlinxSerialization = "1.13.0"
 kotlinxCollections = "0.5.2"
 ksp = "2.3.14"
 versionsPlugin = "0.67.0"
-palette = "1.1.0"
 material-color-utilities = "6.0.0"
 tracing = "2.0.5"
 junit = "4.13.2"
@@ -95,7 +94,6 @@ androidx-arch-core-testing = { group = "androidx.arch.core", name = "core-testin
 kxml2 = { group = "net.sf.kxml", name = "kxml2", version = "2.3.0" }
 androidx-test-uiautomator = { group = "androidx.test.uiautomator", name = "uiautomator", version = "2.4.1" }
 androidx-benchmark-macro-junit4 = { group = "androidx.benchmark", name = "benchmark-macro-junit4", version = "1.5.0" }
-androidx-palette-ktx = { group = "androidx.palette", name = "palette-ktx", version.ref = "palette" }
 material-color-utilities = { group = "com.materialkolor", name = "material-color-utilities", version.ref = "material-color-utilities" }
 
 [plugins]

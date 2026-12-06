@@ -54,7 +54,7 @@ class MediaSessionIntegrationTest {
     @Test
     fun testCustomCommandsAcceptedBySession() = runBlocking {
         withContext(Dispatchers.Main) {
-            val commandRewind = SessionCommand(Constants.COMMAND_REWIND_10, Bundle.EMPTY)
+            val commandRewind = SessionCommand(Constants.COMMAND_REWIND_30, Bundle.EMPTY)
             val commandSkip = SessionCommand(Constants.COMMAND_SKIP_30, Bundle.EMPTY)
 
             val resultRewind = controller.sendCustomCommand(commandRewind, Bundle.EMPTY).await()

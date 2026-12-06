@@ -49,6 +49,7 @@ object NetworkModule {
     ): ImageLoader {
         return ImageLoader.Builder(context)
             .okHttpClient(okHttpClient)
+            .respectCacheHeaders(false)
             .build()
     }
 }

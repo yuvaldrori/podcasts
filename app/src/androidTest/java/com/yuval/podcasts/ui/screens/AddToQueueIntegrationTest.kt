@@ -17,8 +17,10 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasParent
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -110,15 +112,18 @@ class AddToQueueIntegrationTest {
     }
 
     private fun assertDisplayedTopToBottom(titles: List<String>) {
-        val tops = titles.map { title ->
-            val node = composeTestRule.onNodeWithText(title)
-            node.assertIsDisplayed()
-            node.getUnclippedBoundsInRoot().top.value
-        }
-        for (i in 0 until tops.lastIndex) {
+        val listNode = composeTestRule.onNodeWithTag("queue_list")
+        for (i in 0 until titles.lastIndex) {
+            listNode.performScrollToIndex(i)
+            val firstNode = composeTestRule.onNodeWithText(titles[i])
+            val secondNode = composeTestRule.onNodeWithText(titles[i + 1])
+            firstNode.assertIsDisplayed()
+            secondNode.assertIsDisplayed()
+            val firstTop = firstNode.getUnclippedBoundsInRoot().top.value
+            val secondTop = secondNode.getUnclippedBoundsInRoot().top.value
             assertTrue(
-                "Expected '${titles[i]}' (top=${tops[i]}) above '${titles[i + 1]}' (top=${tops[i + 1]})",
-                tops[i] < tops[i + 1]
+                "Expected '${titles[i]}' (top=$firstTop) above '${titles[i + 1]}' (top=$secondTop)",
+                firstTop < secondTop
             )
         }
     }

@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -97,36 +98,64 @@ class PlayerViewModel @Inject constructor(
         playerManager.togglePlayPause()
     }
 
+    fun playOrToggleEpisode(episode: Episode) {
+        if (playerManager.currentMediaId.value == episode.id) {
+            playerManager.togglePlayPause()
+            return
+        }
+        viewModelScope.launch(ioDispatcher) {
+            val queue = repository.listeningQueue.first()
+            val queueIndex = queue.indexOfFirst { it.episode.id == episode.id }
+            if (queueIndex >= 0) {
+                playQueueInternal(queue, queueIndex, queue[queueIndex].episode.lastPlayedPosition)
+            } else {
+                playSingleEpisode(episode, episode.lastPlayedPosition)
+            }
+        }
+    }
+
     fun play(episode: Episode, startPositionMs: Long = episode.lastPlayedPosition) {
         viewModelScope.launch(ioDispatcher) {
-            val uri = episode.resolvePlayableUri()
-            if (episode.localFilePath != null) {
-                verifyAndEnqueueLocalFile(episode)
-            }
-            val podcast = repository.getPodcast(episode.podcastFeedUrl)
-            val finalImageUrl = episode.imageUrl ?: podcast?.imageUrl
-            withContext(mainDispatcher) {
-                playerManager.play(
-                    mediaId = episode.id,
-                    uri = uri,
-                    title = episode.title,
-                    imageUrl = finalImageUrl,
-                    startPositionMs = startPositionMs,
-                    artist = podcast?.title ?: episode.podcastFeedUrl,
-                    albumTitle = podcast?.title
-                )
-            }
+            playSingleEpisode(episode, startPositionMs)
         }
     }
 
     fun playQueue(episodes: List<EpisodeWithPodcast>, startIndex: Int, startPositionMs: Long = 0L) {
         viewModelScope.launch(ioDispatcher) {
-            episodes.forEach { item ->
-                verifyAndEnqueueLocalFile(item.episode)
-            }
-            withContext(mainDispatcher) {
-                playerManager.playQueue(episodes, startIndex, startPositionMs)
-            }
+            playQueueInternal(episodes, startIndex, startPositionMs)
+        }
+    }
+
+    private suspend fun playSingleEpisode(episode: Episode, startPositionMs: Long) {
+        val uri = episode.resolvePlayableUri()
+        if (episode.localFilePath != null) {
+            verifyAndEnqueueLocalFile(episode)
+        }
+        val podcast = repository.getPodcast(episode.podcastFeedUrl)
+        val finalImageUrl = episode.imageUrl ?: podcast?.imageUrl
+        withContext(mainDispatcher) {
+            playerManager.play(
+                mediaId = episode.id,
+                uri = uri,
+                title = episode.title,
+                imageUrl = finalImageUrl,
+                startPositionMs = startPositionMs,
+                artist = podcast?.title ?: episode.podcastFeedUrl,
+                albumTitle = podcast?.title
+            )
+        }
+    }
+
+    private suspend fun playQueueInternal(
+        episodes: List<EpisodeWithPodcast>,
+        startIndex: Int,
+        startPositionMs: Long
+    ) {
+        episodes.forEach { item ->
+            verifyAndEnqueueLocalFile(item.episode)
+        }
+        withContext(mainDispatcher) {
+            playerManager.playQueue(episodes, startIndex, startPositionMs)
         }
     }
 

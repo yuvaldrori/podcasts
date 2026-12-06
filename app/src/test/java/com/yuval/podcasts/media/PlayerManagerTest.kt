@@ -124,11 +124,11 @@ class PlayerManagerTest {
 
     @Test
     fun seekBackward_calculatesCorrectPosition() {
-        every { mediaController.currentPosition } returns 30000L
+        every { mediaController.currentPosition } returns 50000L
         
         playerManager.seekBackward()
         
-        verify { mediaController.seekTo(15000L) }
+        verify { mediaController.seekTo(50000L - com.yuval.podcasts.data.Constants.SEEK_BACKWARD_MS) }
     }
 
     @Test

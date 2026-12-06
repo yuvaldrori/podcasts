@@ -44,18 +44,18 @@ class PlaybackServiceCustomCommandTest {
     }
 
     @Test
-    fun onCustomCommand_REWIND_10_seeksBackwardAndReturnsSuccess() {
+    fun onCustomCommand_REWIND_30_seeksBackwardAndReturnsSuccess() {
         val callback = getCallback(service)
         val session = mockk<MediaSession>(relaxed = true)
         val controller = mockk<MediaSession.ControllerInfo>(relaxed = true)
-        val command = SessionCommand("REWIND_10", Bundle.EMPTY)
+        val command = SessionCommand("REWIND_30", Bundle.EMPTY)
 
         every { exoPlayer.currentPosition } returns 50000L
 
         val result = callback.onCustomCommand(session, controller, command, Bundle.EMPTY).get()
 
         assertEquals(SessionResult.RESULT_SUCCESS, result.resultCode)
-        verify { exoPlayer.seekTo(40000L) }
+        verify { exoPlayer.seekTo(20000L) }
     }
 
     @Test

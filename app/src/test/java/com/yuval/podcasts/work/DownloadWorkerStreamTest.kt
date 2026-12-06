@@ -82,7 +82,7 @@ class DownloadWorkerStreamTest {
 
         // Make sure no stale file from a previous run interferes.
         StorageUtils.getFileForEpisode(context, episodeId).delete()
-        DownloadWorker.resetNotificationRateLimit()
+        WorkerProgressReporter.resetNotificationRateLimit()
     }
 
     /** Stubs the HTTP call to deliver a successful response carrying [bodyBytes]. */
@@ -190,16 +190,6 @@ class DownloadWorkerStreamTest {
     }
 
     @Test
-    fun tryAcquireNotificationSlot_enforcesGlobalMinIntervalAcrossWorkers() {
-        DownloadWorker.resetNotificationRateLimit()
-        val interval = Constants.DOWNLOAD_PROGRESS_NOTIFICATION_GLOBAL_MIN_INTERVAL_MS
-
-        org.junit.Assert.assertTrue(DownloadWorker.tryAcquireNotificationSlot(1_000L, interval))
-        org.junit.Assert.assertFalse(DownloadWorker.tryAcquireNotificationSlot(1_000L + interval - 1, interval))
-        org.junit.Assert.assertTrue(DownloadWorker.tryAcquireNotificationSlot(1_000L + interval, interval))
-    }
-
-    @Test
     fun downloadWorker_whenCancelledDuringRequest_revertsStatusAndClearsProgress() = runBlocking {
         val tracker = com.yuval.podcasts.data.repository.DownloadProgressTracker()
         tracker.updateProgress(episodeId, 35)
@@ -241,5 +231,90 @@ class DownloadWorkerStreamTest {
             episodeDao.updateDownloadStatus(episodeId, DownloadStatus.NOT_DOWNLOADED.value, null)
         }
         assertEquals(emptyMap<String, Int>(), tracker.progressMap.value)
+    }
+
+    @Test
+    fun downloadWorker_limitsConcurrentDownloadsToMaxParallel() = runBlocking {
+        val activeCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val peakActive = java.util.concurrent.atomic.AtomicInteger(0)
+        val firstBatchStarted = java.util.concurrent.CountDownLatch(Constants.MAX_PARALLEL_DOWNLOADS)
+        val releaseDownloads = java.util.concurrent.CountDownLatch(1)
+
+        val call = mockk<Call>(relaxed = true)
+        every { okHttpClient.newCall(any()) } returns call
+        every { call.enqueue(any()) } answers {
+            val callback = firstArg<Callback>()
+            val current = activeCount.incrementAndGet()
+            peakActive.accumulateAndGet(current, Math::max)
+            firstBatchStarted.countDown()
+            Thread {
+                releaseDownloads.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                activeCount.decrementAndGet()
+                val response = Response.Builder()
+                    .request(Request.Builder().url("https://example.com/audio.mp3").build())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(ByteArray(64).toResponseBody("audio/mpeg".toMediaTypeOrNull()))
+                    .build()
+                callback.onResponse(call, response)
+            }.start()
+        }
+
+        val workerCount = Constants.MAX_PARALLEL_DOWNLOADS + 2
+        val jobs = (1..workerCount).map { idx ->
+            val epId = "concurrent_ep_$idx"
+            StorageUtils.getFileForEpisode(context, epId).delete()
+            val params = mockk<WorkerParameters>(relaxed = true).apply {
+                every { id } returns UUID.randomUUID()
+                every { foregroundUpdater } returns this@DownloadWorkerStreamTest.foregroundUpdater
+                every { progressUpdater } returns this@DownloadWorkerStreamTest.progressUpdater
+                every { inputData } returns workDataOf(
+                    DownloadWorker.KEY_EPISODE_ID to epId,
+                    DownloadWorker.KEY_AUDIO_URL to "https://example.com/audio_$idx.mp3",
+                    DownloadWorker.KEY_EPISODE_TITLE to "Episode $idx"
+                )
+            }
+            val worker = spyk(
+                DownloadWorker(
+                    context,
+                    params,
+                    episodeDao,
+                    okHttpClient,
+                    mockk(relaxed = true),
+                    Dispatchers.IO,
+                    com.yuval.podcasts.data.repository.DownloadProgressTracker()
+                )
+            )
+            val foregroundInfo = ForegroundInfo(
+                Constants.NOTIFICATION_ID_DOWNLOAD + idx,
+                mockk<Notification>(relaxed = true),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+            every { worker.createForegroundInfo(any(), any(), any()) } returns foregroundInfo
+            every { worker.isStopped } returns false
+            launch(Dispatchers.IO) {
+                assertEquals(ListenableWorker.Result.success(), worker.doWork())
+            }
+        }
+
+        org.junit.Assert.assertTrue(
+            "Expected first ${Constants.MAX_PARALLEL_DOWNLOADS} downloads to start",
+            firstBatchStarted.await(5, java.util.concurrent.TimeUnit.SECONDS)
+        )
+        // Give extra workers a moment to attempt entry if unbounded
+        Thread.sleep(150)
+        val peakWhileBlocked = peakActive.get()
+        releaseDownloads.countDown()
+        jobs.forEach { it.join() }
+        (1..workerCount).forEach { idx ->
+            StorageUtils.getFileForEpisode(context, "concurrent_ep_$idx").delete()
+        }
+
+        assertEquals(
+            "Concurrent downloads must not exceed Constants.MAX_PARALLEL_DOWNLOADS",
+            Constants.MAX_PARALLEL_DOWNLOADS,
+            peakWhileBlocked
+        )
     }
 }

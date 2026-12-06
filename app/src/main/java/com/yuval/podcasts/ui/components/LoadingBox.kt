@@ -10,7 +10,7 @@ import androidx.compose.ui.Modifier
 @Composable
 fun LoadingBox(modifier: Modifier = Modifier) {
     Box(
-        modifier = modifier.fillMaxSize(), 
+        modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
         CircularProgressIndicator()

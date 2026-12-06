@@ -144,9 +144,11 @@ class EpisodeDetailViewModelTest {
 
         val successState = viewModel.uiState.value as EpisodeDetailUiState.Success
         assertEquals("Hello link world", successState.annotatedDescription.text)
-        val urlAnnotations = successState.annotatedDescription.getStringAnnotations("URL", 0, successState.annotatedDescription.length)
-        assertEquals(1, urlAnnotations.size)
-        assertEquals("https://example.com", urlAnnotations[0].item)
+        val linkAnnotations = successState.annotatedDescription
+            .getLinkAnnotations(0, successState.annotatedDescription.length)
+            .mapNotNull { it.item as? androidx.compose.ui.text.LinkAnnotation.Url }
+        assertEquals(1, linkAnnotations.size)
+        assertEquals("https://example.com", linkAnnotations[0].url)
 
         job.cancel()
     }

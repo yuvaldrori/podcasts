@@ -1,5 +1,6 @@
 package com.yuval.podcasts.ui
 
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -7,10 +8,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -58,6 +61,7 @@ import com.yuval.podcasts.ui.viewmodel.SettingsViewModel
 import kotlinx.collections.immutable.persistentListOf
 
 private const val BADGE_OVERFLOW_LIMIT = 99
+private const val DETAIL_SLIDE_DIVISOR = 6
 
 @Composable
 fun MainScreen(
@@ -77,9 +81,22 @@ fun MainScreen(
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
+    val isTopLevelDestination = currentDestination == null || bottomNavItems.any { item ->
+        currentDestination.hierarchy.any { it.hasRoute(item.route::class) }
+    }
+    val adaptiveInfo = currentWindowAdaptiveInfoV2()
+    val navLayoutType = if (isTopLevelDestination) {
+        NavigationSuiteScaffoldDefaults.navigationSuiteType(adaptiveInfo)
+    } else {
+        NavigationSuiteType.None
+    }
+    val isDockedBottomNav = navLayoutType == NavigationSuiteType.NavigationBar ||
+        navLayoutType == NavigationSuiteType.ShortNavigationBarCompact ||
+        navLayoutType == NavigationSuiteType.ShortNavigationBarMedium
 
     NavigationSuiteScaffold(
         modifier = Modifier.semantics { testTagsAsResourceId = true },
+        layoutType = navLayoutType,
         navigationSuiteItems = {
             bottomNavItems.forEach { screen ->
                 val selected = currentDestination?.hierarchy?.any {
@@ -107,25 +124,25 @@ fun MainScreen(
                         }
                     },
                     icon = {
-                        val label = stringResource(screen.titleRes)
-                        val iconDescription = if (badgeCount > 0) {
-                            stringResource(R.string.nav_item_with_badge, label, badgeCount)
-                        } else {
-                            label
-                        }
                         BadgedBox(
                             badge = {
                                 if (badgeCount > 0) {
-                                    Badge(
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary
-                                    ) {
-                                        Text(if (badgeCount > BADGE_OVERFLOW_LIMIT) "$BADGE_OVERFLOW_LIMIT+" else badgeCount.toString())
+                                    Badge {
+                                        Text(
+                                            if (badgeCount > BADGE_OVERFLOW_LIMIT) {
+                                                "$BADGE_OVERFLOW_LIMIT+"
+                                            } else {
+                                                badgeCount.toString()
+                                            }
+                                        )
                                     }
                                 }
                             }
                         ) {
-                            Icon(screen.icon, contentDescription = iconDescription)
+                            Icon(
+                                imageVector = if (selected) screen.selectedIcon else screen.unselectedIcon,
+                                contentDescription = null
+                            )
                         }
                     },
                     label = { Text(stringResource(screen.titleRes)) }
@@ -138,29 +155,36 @@ fun MainScreen(
                 // Collect 1Hz playback position updates inside bottomBar so MainScreen and
                 // NavHost do not recompose every second during playback.
                 val playerUiState by playerViewModel.uiState.collectAsStateWithLifecycle()
-                val actions = remember(playerViewModel) {
+                val actions = remember(playerViewModel, navController) {
                     PlayerActions(
                         onToggleSpeed = { playerViewModel.toggleSpeed() },
                         onSeekBackward = { playerViewModel.seekBackward() },
                         onPlayPause = { playerViewModel.playPause() },
                         onSeekForward = { playerViewModel.seekForward() },
-                        onSeekTo = { playerViewModel.seekTo(it) }
+                        onSeekTo = { playerViewModel.seekTo(it) },
+                        onEpisodeClick = { episodeId ->
+                            navController.navigate(EpisodeDetailScreenRoute(episodeId)) {
+                                launchSingleTop = true
+                            }
+                        }
                     )
                 }
                 UnifiedPlayer(
                     uiState = playerUiState,
-                    actions = actions
+                    actions = actions,
+                    applyNavigationBarsPadding = !isDockedBottomNav
                 )
             }
         ) { innerPadding ->
+            val animMs = Constants.NAVIGATION_ANIMATION_MS
             NavHost(
                 navController = navController,
                 startDestination = QueueScreenRoute,
                 modifier = Modifier.fillMaxSize(),
-                enterTransition = { fadeIn(animationSpec = tween(Constants.NAVIGATION_ANIMATION_MS)) },
-                exitTransition = { fadeOut(animationSpec = tween(Constants.NAVIGATION_ANIMATION_MS)) },
-                popEnterTransition = { fadeIn(animationSpec = tween(Constants.NAVIGATION_ANIMATION_MS)) },
-                popExitTransition = { fadeOut(animationSpec = tween(Constants.NAVIGATION_ANIMATION_MS)) }
+                enterTransition = { fadeIn(animationSpec = tween(animMs)) },
+                exitTransition = { fadeOut(animationSpec = tween(animMs)) },
+                popEnterTransition = { fadeIn(animationSpec = tween(animMs)) },
+                popExitTransition = { fadeOut(animationSpec = tween(animMs)) }
             ) {
                 composable<QueueScreenRoute> {
                     val queueViewModel: QueueViewModel = hiltViewModel()
@@ -248,7 +272,24 @@ fun MainScreen(
                         contentPadding = innerPadding
                     )
                 }
-                composable<PodcastDetailScreenRoute> {
+                composable<PodcastDetailScreenRoute>(
+                    enterTransition = {
+                        slideIntoContainer(
+                            towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                            animationSpec = tween(animMs),
+                            initialOffset = { it / DETAIL_SLIDE_DIVISOR }
+                        ) + fadeIn(animationSpec = tween(animMs))
+                    },
+                    exitTransition = { fadeOut(animationSpec = tween(animMs)) },
+                    popEnterTransition = { fadeIn(animationSpec = tween(animMs)) },
+                    popExitTransition = {
+                        slideOutOfContainer(
+                            towards = AnimatedContentTransitionScope.SlideDirection.End,
+                            animationSpec = tween(animMs),
+                            targetOffset = { it / DETAIL_SLIDE_DIVISOR }
+                        ) + fadeOut(animationSpec = tween(animMs))
+                    }
+                ) {
                     val podcastDetailViewModel: PodcastDetailViewModel = hiltViewModel()
                     val episodes by podcastDetailViewModel.episodes.collectAsStateWithLifecycle()
                     val podcast by podcastDetailViewModel.podcast.collectAsStateWithLifecycle()
@@ -266,15 +307,40 @@ fun MainScreen(
                         contentPadding = innerPadding
                     )
                 }
-                composable<EpisodeDetailScreenRoute> {
+                composable<EpisodeDetailScreenRoute>(
+                    enterTransition = {
+                        slideIntoContainer(
+                            towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                            animationSpec = tween(animMs),
+                            initialOffset = { it / DETAIL_SLIDE_DIVISOR }
+                        ) + fadeIn(animationSpec = tween(animMs))
+                    },
+                    exitTransition = { fadeOut(animationSpec = tween(animMs)) },
+                    popEnterTransition = { fadeIn(animationSpec = tween(animMs)) },
+                    popExitTransition = {
+                        slideOutOfContainer(
+                            towards = AnimatedContentTransitionScope.SlideDirection.End,
+                            animationSpec = tween(animMs),
+                            targetOffset = { it / DETAIL_SLIDE_DIVISOR }
+                        ) + fadeOut(animationSpec = tween(animMs))
+                    }
+                ) {
                     val episodeViewModel: EpisodeDetailViewModel = hiltViewModel()
                     val episodeUiState by episodeViewModel.uiState.collectAsStateWithLifecycle()
+                    val isPlaying by playerViewModel.isPlaying.collectAsStateWithLifecycle()
+                    val currentMediaId by playerViewModel.currentMediaId.collectAsStateWithLifecycle()
+                    val currentEpisodeId = (episodeUiState as? EpisodeDetailUiState.Success)
+                        ?.episodeWithPodcast?.episode?.id
 
                     EpisodeDetailScreen(
                         uiState = episodeUiState,
+                        isCurrentlyPlaying = isPlaying && currentEpisodeId != null && currentMediaId == currentEpisodeId,
                         onBack = { navController.popBackStack() },
                         onAddToQueue = { episode ->
                             episodeViewModel.addToQueue(episode)
+                        },
+                        onPlay = { episode ->
+                            playerViewModel.playOrToggleEpisode(episode)
                         },
                         onChapterClick = { chapter ->
                             (episodeUiState as? EpisodeDetailUiState.Success)?.let { state ->

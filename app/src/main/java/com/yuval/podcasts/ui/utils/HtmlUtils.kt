@@ -8,7 +8,9 @@ import android.text.style.URLSpan
 import android.text.style.UnderlineSpan
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -115,10 +117,63 @@ fun Spanned.toAnnotatedString(): AnnotatedString = buildAnnotatedString {
             is ForegroundColorSpan -> addStyle(SpanStyle(color = Color(span.foregroundColor)), start, end)
             is StrikethroughSpan -> addStyle(SpanStyle(textDecoration = TextDecoration.LineThrough), start, end)
             is URLSpan -> {
-                val url = span.url
-                if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("mailto:")) {
-                    addStyle(SpanStyle(color = Color.Blue, textDecoration = TextDecoration.Underline), start, end)
-                    addStringAnnotation("URL", url, start, end)
+                val url = span.url ?: return@forEach
+                if (url.startsWith("http://", ignoreCase = true) ||
+                    url.startsWith("https://", ignoreCase = true) ||
+                    url.startsWith("mailto:", ignoreCase = true)
+                ) {
+                    addLink(
+                        url = LinkAnnotation.Url(
+                            url = url,
+                            styles = TextLinkStyles(
+                                style = SpanStyle(textDecoration = TextDecoration.Underline)
+                            )
+                        ),
+                        start = start,
+                        end = end
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Returns a copy of this [AnnotatedString] with all [LinkAnnotation.Url] spans tinted using
+ * the provided Material theme [linkColor].
+ */
+fun AnnotatedString.withLinkColor(linkColor: Color): AnnotatedString {
+    val links = getLinkAnnotations(0, length)
+    if (links.isEmpty()) return this
+    return buildAnnotatedString {
+        append(text)
+        spanStyles.forEach { range -> addStyle(range.item, range.start, range.end) }
+        paragraphStyles.forEach { range -> addStyle(range.item, range.start, range.end) }
+        getStringAnnotations(0, length).forEach { range ->
+            addStringAnnotation(range.tag, range.item, range.start, range.end)
+        }
+        links.forEach { range ->
+            when (val annotation = range.item) {
+                is LinkAnnotation.Url -> {
+                    val existing = annotation.styles
+                    val baseStyle = existing?.style ?: SpanStyle(textDecoration = TextDecoration.Underline)
+                    addLink(
+                        url = LinkAnnotation.Url(
+                            url = annotation.url,
+                            styles = TextLinkStyles(
+                                style = baseStyle.copy(color = linkColor),
+                                focusedStyle = existing?.focusedStyle,
+                                hoveredStyle = existing?.hoveredStyle,
+                                pressedStyle = existing?.pressedStyle
+                            ),
+                            linkInteractionListener = annotation.linkInteractionListener
+                        ),
+                        start = range.start,
+                        end = range.end
+                    )
+                }
+                is LinkAnnotation.Clickable -> {
+                    addLink(clickable = annotation, start = range.start, end = range.end)
                 }
             }
         }
