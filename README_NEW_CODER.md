@@ -47,7 +47,7 @@ The app uses **WorkManager** for asynchronous, guaranteed background tasks.
 
 ## 🛠️ Key Technologies & SDKs
 
-*   **Min SDK:** 36 (Targets the latest Android environments).
+*   **Min SDK:** 37 (Targets the latest Android environments).
 *   **Language:** Kotlin (Coroutines and Flow).
 *   **UI Toolkit:** Jetpack Compose & Material 3.
 *   **Theming:** Material 3 Expressive & `material-color-utilities` for dynamic colors.

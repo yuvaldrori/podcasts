@@ -195,7 +195,7 @@ fun SettingsScreen(
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
                     .weight(1f)
                     .imePadding()
                     .verticalScroll(scrollState)

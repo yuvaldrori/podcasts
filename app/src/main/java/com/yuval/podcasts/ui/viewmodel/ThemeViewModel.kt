@@ -77,7 +77,7 @@ class ThemeViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .collectLatest { (podcastImageUrl, isDark) ->
                     currentImageUrl = podcastImageUrl
-                    if (podcastImageUrl != null && podcastImageUrl.startsWith("http")) {
+                    if (podcastImageUrl != null && podcastImageUrl.startsWith("http", ignoreCase = true)) {
                         val contrastLevel = readContrastLevel()
                         val cacheKey = SchemeCacheKey(podcastImageUrl, isDark, contrastBucket(contrastLevel))
                         val cached = schemeCache.get(cacheKey)

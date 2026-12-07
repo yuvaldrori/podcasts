@@ -98,7 +98,7 @@ These tests verify RSS fetching, conditional caching, cancellation, and XML/date
 ## 📱 UI ViewModels
 *Located in: `app/src/test/java/com/yuval/podcasts/ui/viewmodel/`*
 
-*   **`PlayerViewModelTest`**: Verifies play/pause/seek delegation, queue-preserving `playOrToggleEpisode` (toggling in place for the current episode, starting full queue for queued episodes, and single-item fallback for non-queued episodes), deferred IO-dispatcher missing-file re-enqueue, chapter seeking (in-place vs switching episode), and podcast artwork fallback.
+*   **`PlayerViewModelTest`**: Verifies play/pause/seek delegation, queue-preserving `playOrToggleEpisode` and `seekToChapter` (toggling/seeking in place for the current episode, starting full queue for queued episodes, and single-item fallback for non-queued episodes), deferred IO-dispatcher missing-file re-enqueue, and podcast artwork fallback.
 *   **`ThemeViewModelTest`**: Verifies Material You dynamic palette generation uses podcast artwork over episode artwork, offloads 5-bit RGB histogram + `Score` extraction to `ioDispatcher`, derives a valid `ColorScheme` for muted and oversized (`>24×24`) artwork, ignores episode position updates for the same artwork URL while requesting `24×24` downsampled bitmaps, reuses cached `ColorScheme`s when switching back to a podcast, immediately clears or swaps cached schemes on light/dark theme switches without waiting for debounce, and clears stale colors back to system fallback when artwork has no opaque pixels or fails.
 *   **`FeedsViewModelTest`**: Verifies refresh state and progress from WorkManager, download progress exposure, and `addToQueue` delegation to `EnqueueEpisodeUseCase`.
 *   **`NavBadgeViewModelTest`**: Verifies reactive queue and unplayed-episode badge counts backed by lightweight SQL count flows.
@@ -112,10 +112,11 @@ These tests verify RSS fetching, conditional caching, cancellation, and XML/date
 *Located in: `app/src/androidTest/java/com/yuval/podcasts/ui/`*
 
 *   **`EpisodeItemTest`**: Verifies `EpisodeItem` renders plain-text previews with HTML tags and entities completely stripped (`substring = false`), and `PodcastItem` renders podcast title and description.
-*   **`NewEpisodesScreenTest`**: Verifies error snackbar display, scrolling and Dismiss / Add-to-Queue button callbacks, and pull-to-refresh on both populated and empty lists.
+*   **`NewEpisodesScreenTest`**: Verifies error snackbar display, scrolling and Dismiss / Add-to-Queue button callbacks, Dismiss All confirmation dialog guard, and pull-to-refresh on both populated and empty lists.
+*   **`SubscriptionsScreenTest`**: Verifies the Unsubscribe confirmation dialog blocks accidental unsubscribes on Cancel and invokes `onUnsubscribe` on Confirm.
 *   **`AddToQueueIntegrationTest`**: End-to-end instrumented test wiring real in-memory Room, `DefaultPodcastRepository`, `NewEpisodesScreen`, and `QueueScreen` to verify persisted and visual top-to-bottom queue insertion order.
 *   **`QueueScreenTest`**: Verifies play/pause button state, Move to Top button enabled state (disabled only for the active episode) and callback dispatch, drag-and-drop reordering and commit callbacks, state restoration preserving reordered queue order, pull-to-refresh on empty and non-empty queues, and top-bar listening-time visibility.
-*   **`EpisodeDetailScreenShareTest`**: Verifies tapping Share launches `ACTION_CHOOSER` with `text/plain` `ACTION_SEND` sharing title + web link for remote episodes and text-only metadata for local episodes (even if `episodeWebLink` is non-null).
+*   **`EpisodeDetailScreenShareTest`**: Verifies tapping Share launches `ACTION_CHOOSER` with `text/plain` `ACTION_SEND` sharing title + web link for remote episodes and text-only metadata for local episodes (even if `episodeWebLink` is non-null), and verifies the Play/Pause button toggles state and invokes `onPlay`.
 
 ## 📱 AppFunctions Tests
 *Located in: `app/src/test/java/com/yuval/podcasts/appfunctions/` and `app/src/androidTest/java/com/yuval/podcasts/appfunctions/`*

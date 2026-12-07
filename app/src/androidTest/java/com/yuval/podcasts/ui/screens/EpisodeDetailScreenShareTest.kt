@@ -5,10 +5,15 @@ import android.app.Instrumentation
 import android.content.Context
 import android.content.Intent
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.AnnotatedString
+import org.junit.Assert.assertEquals
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.intent.Intents
 import androidx.test.espresso.intent.Intents.intended
@@ -137,5 +142,47 @@ class EpisodeDetailScreenShareTest {
                 )
             )
         )
+    }
+
+    @Test
+    fun playPauseButton_reflectsPlayingStateAndInvokesOnPlay() {
+        val podcast = Podcast("http://feed", "Remote Podcast", "", "", "")
+        val episode = Episode(
+            "id3", "http://feed", "Playable Episode", "Desc", "http://audio",
+            null, null, 0L, 0L, 0, null, false, 0L, null
+        )
+        val uiState = EpisodeDetailUiState.Success(
+            episodeWithPodcast = EpisodeWithPodcast(episode, podcast),
+            isInQueue = true,
+            chapters = emptyList(),
+            annotatedDescription = AnnotatedString("Desc")
+        )
+        var isPlaying by mutableStateOf(false)
+        var playClicks = 0
+
+        composeTestRule.setContent {
+            EpisodeDetailScreen(
+                uiState = uiState,
+                isCurrentlyPlaying = isPlaying,
+                onBack = {},
+                onAddToQueue = {},
+                onChapterClick = {},
+                onPlay = {
+                    playClicks++
+                    isPlaying = !isPlaying
+                }
+            )
+        }
+
+        val playLabel = context.getString(R.string.play)
+        val pauseLabel = context.getString(R.string.pause)
+
+        composeTestRule.onNodeWithText(playLabel).assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, playClicks)
+        composeTestRule.onNodeWithText(pauseLabel).assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(2, playClicks)
+        composeTestRule.onNodeWithText(playLabel).assertIsDisplayed()
     }
 }

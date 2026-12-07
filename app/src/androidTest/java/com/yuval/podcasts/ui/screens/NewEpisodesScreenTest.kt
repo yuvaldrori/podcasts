@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -173,5 +174,38 @@ class NewEpisodesScreenTest {
         composeTestRule.waitForIdle()
 
         assertTrue("onRefreshAll should be called when empty list is pulled down", refreshCalled)
+    }
+
+    @Test
+    fun testDismissAll_requiresConfirmationDialogBeforeInvokingCallback() {
+        val uiState = FeedsUiState.Success(unplayedEpisodes = persistentListOf(sampleEpisode(1)))
+        var dismissAllCount = 0
+
+        composeTestRule.setContent {
+            MaterialTheme {
+                NewEpisodesScreen(
+                    uiState = uiState,
+                    onEpisodeClick = {},
+                    onRefreshAll = {},
+                    onDismissAll = { dismissAllCount++ },
+                    onDismissEpisode = {},
+                    onAddToQueue = {},
+                    onClearError = {}
+                )
+            }
+        }
+
+        // Open dialog and cancel -> callback must not run
+        composeTestRule.onNodeWithContentDescription(context.getString(R.string.dismiss_all)).performClick()
+        composeTestRule.onNodeWithText(context.getString(R.string.dismiss_all_confirm_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.cancel_btn)).performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(0, dismissAllCount)
+
+        // Open dialog and confirm -> callback runs once
+        composeTestRule.onNodeWithContentDescription(context.getString(R.string.dismiss_all)).performClick()
+        composeTestRule.onNodeWithText(context.getString(R.string.dismiss_all)).performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, dismissAllCount)
     }
 }

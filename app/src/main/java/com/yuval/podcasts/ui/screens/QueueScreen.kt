@@ -206,17 +206,11 @@ fun QueueScreen(
                                                 }
                                             }
                                             if (isCurrent) {
-                                                FilledIconButton(
-                                                    onClick = onPlayToggle,
-                                                    modifier = Modifier.size(buttonSize)
-                                                ) {
+                                                FilledIconButton(onClick = onPlayToggle) {
                                                     Icon(playIcon, contentDescription = playDescription)
                                                 }
                                             } else {
-                                                FilledTonalIconButton(
-                                                    onClick = onPlayToggle,
-                                                    modifier = Modifier.size(buttonSize)
-                                                ) {
+                                                FilledTonalIconButton(onClick = onPlayToggle) {
                                                     Icon(playIcon, contentDescription = playDescription)
                                                 }
                                             }

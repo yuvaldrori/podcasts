@@ -18,8 +18,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.DrawableCompat
@@ -56,7 +54,6 @@ fun CastButton(
     val connectedTintArgb = connectedTint.toArgb()
     val tintKey = tintArgb to connectedTintArgb
     val appliedTintHolder = remember { object { var key: Pair<Int, Int>? = null } }
-    val minTouchTargetPx = with(LocalDensity.current) { Constants.PLAYER_BUTTON_MIN_SIZE_DP.dp.roundToPx() }
 
     LaunchedEffect(mediaRouteButton) {
         val button = mediaRouteButton ?: return@LaunchedEffect
@@ -72,8 +69,6 @@ fun CastButton(
         factory = { ctx ->
             val themedContext = ContextThemeWrapper(ctx, R.style.Theme_Podcasts)
             MediaRouteButton(themedContext).also { button ->
-                button.minimumWidth = minTouchTargetPx
-                button.minimumHeight = minTouchTargetPx
                 button.setOnClickListener {
                     if (ContextCompat.checkSelfPermission(
                             ctx,

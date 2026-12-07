@@ -184,8 +184,16 @@ class PlayerViewModel @Inject constructor(
     fun seekToChapter(episode: Episode, chapter: Chapter) {
         if (playerManager.currentMediaId.value == episode.id) {
             playerManager.seekTo(chapter.startTimeMs)
-        } else {
-            play(episode, startPositionMs = chapter.startTimeMs)
+            return
+        }
+        viewModelScope.launch(ioDispatcher) {
+            val queue = repository.listeningQueue.first()
+            val queueIndex = queue.indexOfFirst { it.episode.id == episode.id }
+            if (queueIndex >= 0) {
+                playQueueInternal(queue, queueIndex, chapter.startTimeMs)
+            } else {
+                playSingleEpisode(episode, chapter.startTimeMs)
+            }
         }
     }
 

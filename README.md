@@ -5,7 +5,7 @@ A fast, highly-optimized podcast player built for Android using modern Jetpack C
 ## Features
 
 *   **Unified Player UI:** A persistent, vertically compact media player available across all screens that displays the currently playing episode title and playback controls.
-*   **High-Density Queue Management:** A dedicated, easily re-orderable listening queue. Native drag-and-drop support and swipe-to-dismiss functionality allow you to manage your playlist seamlessly.
+*   **High-Density Queue Management:** A dedicated, easily re-orderable listening queue with drag-and-drop support and direct Move to Top and Remove actions.
 *   **Background Playback:** Play podcasts while you multitask using other apps or when your screen is locked using a robust `MediaSessionService`.
 *   **Speed Controls:** Adjust the playback speed to suit your listening style.
 *   **Auto-Download:** Episodes can be queued for offline playback automatically via background WorkManager tasks.
@@ -38,4 +38,4 @@ By Android's system rules, any app running this kind of persistent background se
 *   **Dependency Injection:** Hilt
 *   **Local Database:** Room
 *   **Background Tasks:** WorkManager
-*   **Network:** Retrofit, OkHttp
+*   **Network:** OkHttp

@@ -62,9 +62,11 @@ internal class WorkerProgressReporter(
             if (!isForegroundAllowed) return@withLock false
             val now = clockMs()
             if (!tryAcquireNotificationSlot(now)) return@withLock false
-            lastForegroundUpdateMs = now
-            trySetForegroundLocked(createInfo, "Failed to set foreground status progress")
-            isForegroundAllowed
+            val posted = trySetForegroundLocked(createInfo, "Failed to set foreground status progress")
+            if (posted) {
+                lastForegroundUpdateMs = now
+            }
+            posted
         }
     }
 
@@ -82,11 +84,13 @@ internal class WorkerProgressReporter(
                 workerReady &&
                 tryAcquireNotificationSlot(now)
             ) {
-                lastForegroundUpdateMs = now
-                trySetForegroundLocked(
-                    { createForegroundInfo(current, total) },
-                    "Failed to set foreground status progress"
-                )
+                if (trySetForegroundLocked(
+                        { createForegroundInfo(current, total) },
+                        "Failed to set foreground status progress"
+                    )
+                ) {
+                    lastForegroundUpdateMs = now
+                }
             }
         }
     }

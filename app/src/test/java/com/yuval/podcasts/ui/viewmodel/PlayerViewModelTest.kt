@@ -107,6 +107,25 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun `seekToChapter starts full queue at chapter offset when episode is queued`() = runTest {
+        every { playerManager.currentMediaId } returns MutableStateFlow("other_episode")
+        val podcast = Podcast("feed", "Podcast", "Desc", "https://art.test/cover.png", "https://web.url")
+        val ep0 = Episode("ep0", "feed", "Ep 0", "Desc", "http://host/0.mp3", null, null, 0L, 0L, 0, null, false, 0L)
+        val ep1 = Episode("ep1", "feed", "Ep 1", "Desc", "http://host/a.mp3", null, null, 0L, 0L, 0, null, false, 0L)
+        val queue = listOf(EpisodeWithPodcast(ep0, podcast), EpisodeWithPodcast(ep1, podcast))
+        every { repository.listeningQueue } returns flowOf(queue)
+        val vm = PlayerViewModel(repository, playerManager, enqueueEpisodeUseCase, mainDispatcherRule.testDispatcher, mainDispatcherRule.testDispatcher)
+        val chapter = Chapter(episodeId = "ep1", title = "Intro", startTimeMs = 5_000L)
+
+        vm.seekToChapter(ep1, chapter)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { playerManager.playQueue(queue, 1, 5_000L) }
+        verify(exactly = 0) { playerManager.play(any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { playerManager.seekTo(any()) }
+    }
+
+    @Test
     fun `seekToChapter starts the episode at the offset when a different episode is playing`() = runTest {
         every { playerManager.currentMediaId } returns MutableStateFlow("other_episode")
         val vm = PlayerViewModel(repository, playerManager, enqueueEpisodeUseCase, mainDispatcherRule.testDispatcher, mainDispatcherRule.testDispatcher)

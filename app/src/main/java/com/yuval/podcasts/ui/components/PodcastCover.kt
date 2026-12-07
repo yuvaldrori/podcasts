@@ -58,6 +58,7 @@ fun PodcastCover(
                     model = model,
                     contentDescription = contentDescription,
                     contentScale = ContentScale.Crop,
+                    onSuccess = { loadFailed = false },
                     onError = { loadFailed = true },
                     modifier = Modifier.fillMaxSize()
                 )
