@@ -104,7 +104,11 @@ fun EpisodeDetailScreen(
                 val safeUriHandler = remember(platformUriHandler) {
                     object : UriHandler {
                         override fun openUri(uri: String) {
-                            runCatching { platformUriHandler.openUri(uri) }
+                            try {
+                                platformUriHandler.openUri(uri)
+                            } catch (_: Exception) {
+                                // Ignore malformed or unhandled URIs from RSS descriptions
+                            }
                         }
                     }
                 }
