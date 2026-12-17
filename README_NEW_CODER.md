@@ -47,6 +47,7 @@ The app uses **WorkManager** for asynchronous, guaranteed background tasks.
 
 ## 🛠️ Key Technologies & SDKs
 
+*   **JDK:** Java 21 (OpenJDK 21 / Temurin 21 required for local builds and CI).
 *   **Min SDK:** 37 (Targets the latest Android environments).
 *   **Language:** Kotlin (Coroutines and Flow).
 *   **UI Toolkit:** Jetpack Compose & Material 3.

@@ -1,4 +1,11 @@
-.PHONY: init build build-release test test-ui lint clean verify ci-verify emulator stop-emulator run help describe layout screenshot check-updates benchmark-run
+.PHONY: all init build build-release test test-ui lint clean verify ci-verify emulator stop-emulator run help describe layout screenshot check-updates benchmark-run
+
+ifeq ($(strip $(ANDROID_HOME)),)
+override ANDROID_HOME := $(HOME)/Android/Sdk
+endif
+export ANDROID_HOME
+ADB := $(ANDROID_HOME)/platform-tools/adb
+AVDMANAGER := $(ANDROID_HOME)/cmdline-tools/latest/bin/avdmanager
 
 # Default target
 all: verify
@@ -23,13 +30,17 @@ help:
 	@echo "  make screenshot    - Capture a screenshot of the device"
 	@echo "  make benchmark-run - Run macrobenchmark tests on the connected device"
 
+# The app compiles against API 37.2 (with minSdk/targetSdk = 37), so provision the API 37.2
+# platform, build tools, command-line tools, and emulator system image.
 init:
 	@echo "Initializing Android environment..."
 	chmod +x gradlew
 	android init
-	# The app compiles against API 37.2 (with minSdk/targetSdk = 37), so provision the API 37.2
-	# platform, build tools, and emulator system image.
-	android sdk install platforms/android-37.2 build-tools/37.0.0 emulator platform-tools system-images/android-37.0/google_apis_ps16k/x86_64
+	android sdk install platforms/android-37.2 build-tools/37.0.0 cmdline-tools/latest emulator platform-tools system-images/android-37.0/google_apis_ps16k/x86_64
+	@if [ ! -f local.properties ]; then \
+		printf 'sdk.dir=%s\n' "$(ANDROID_HOME)" > local.properties; \
+		echo "Created local.properties pointing to $(ANDROID_HOME)"; \
+	fi
 
 build:
 	./gradlew :app:assembleDebug
@@ -51,8 +62,8 @@ clean:
 
 verify: clean lint test build
 	@echo "Verification complete. Running layout check..."
-	@if command -v android >/dev/null 2>&1 && adb get-state >/dev/null 2>&1; then \
-		make layout; \
+	@if command -v android >/dev/null 2>&1 && [ -x "$(ADB)" ] && "$(ADB)" get-state >/dev/null 2>&1; then \
+		$(MAKE) layout; \
 	else \
 		echo "Layout check skipped (no device connected)"; \
 	fi
@@ -69,8 +80,9 @@ SYS_IMG_37 := system-images;android-37.0;google_apis_ps16k;x86_64
 emulator:
 	@echo "Starting emulator ($(AVD_NAME))..."
 	@if ! android emulator list | grep -qx "$(AVD_NAME)"; then \
-		echo "no" | "$${ANDROID_HOME:-$$HOME/Android/Sdk}/cmdline-tools/latest/bin/avdmanager" create avd -n $(AVD_NAME) -k "$(SYS_IMG_37)" -d "pixel_5" --force; \
+		echo "no" | "$(AVDMANAGER)" create avd -n "$(AVD_NAME)" -k "$(SYS_IMG_37)" -d "pixel_5" --force; \
 		if [ -d "$$HOME/.config/.android/avd/$(AVD_NAME).avd" ]; then \
+			mkdir -p "$$HOME/.android/avd"; \
 			rm -rf "$$HOME/.android/avd/$(AVD_NAME).avd" "$$HOME/.android/avd/$(AVD_NAME).ini"; \
 			ln -s "$$HOME/.config/.android/avd/$(AVD_NAME).avd" "$$HOME/.android/avd/$(AVD_NAME).avd"; \
 			ln -s "$$HOME/.config/.android/avd/$(AVD_NAME).ini" "$$HOME/.android/avd/$(AVD_NAME).ini"; \
@@ -79,22 +91,37 @@ emulator:
 	@if [ -f "$$HOME/.android/avd/$(AVD_NAME).avd/config.ini" ]; then \
 		sed -i 's/^hw.cpu.ncore=.*/hw.cpu.ncore=4/; s/^hw.gpu.enabled=.*/hw.gpu.enabled=yes/; s/^hw.ramSize=.*/hw.ramSize=4096/' "$$HOME/.android/avd/$(AVD_NAME).avd/config.ini"; \
 	fi
-	android emulator start $(AVD_NAME)
-	@adb wait-for-device
-	@adb shell settings put global hide_error_dialogs 1 || true
-	@adb shell settings put secure anr_show_background 0 || true
-	@adb shell settings put global disable_window_blurs 1 || true
-	@adb shell settings put global window_animation_scale 0 || true
-	@adb shell settings put global transition_animation_scale 0 || true
-	@adb shell settings put global animator_duration_scale 0 || true
-	@adb shell 'if dumpsys window windows | grep -q "Application Not Responding"; then input keyevent KEYCODE_BACK; fi' || true
-	@adb shell pm disable-user --user 0 com.google.android.googlequicksearchbox >/dev/null 2>&1 || true
-	@adb shell pm disable-user --user 0 com.google.android.as >/dev/null 2>&1 || true
-	@adb shell pm disable-user --user 0 com.google.android.tts >/dev/null 2>&1 || true
+	android emulator start "$(AVD_NAME)" || ps -ef | grep -q "[q]emu-system.*@$(AVD_NAME)"
+	@"$(ADB)" wait-for-device
+	@i=0; while [ "$$i" -lt 150 ]; do \
+		if [ "$$("$(ADB)" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && \
+		   "$(ADB)" shell settings get global device_provisioned >/dev/null 2>&1 && \
+		   "$(ADB)" shell 'dumpsys window windows' 2>/dev/null | grep -q "mCurrentFocus"; then \
+			break; \
+		fi; \
+		sleep 2; \
+		i=$$((i+1)); \
+	done
+	@"$(ADB)" shell settings put global hide_error_dialogs 1
+	@"$(ADB)" shell settings put secure anr_show_background 0
+	@"$(ADB)" shell settings put secure show_first_crash_dialog 0
+	@"$(ADB)" shell settings put global disable_window_blurs 1
+	@"$(ADB)" shell settings put global window_animation_scale 0
+	@"$(ADB)" shell settings put global transition_animation_scale 0
+	@"$(ADB)" shell settings put global animator_duration_scale 0
+	@"$(ADB)" shell pm disable-user --user 0 com.google.android.googlequicksearchbox >/dev/null 2>&1 || true
+	@"$(ADB)" shell pm disable-user --user 0 com.google.android.as >/dev/null 2>&1 || true
+	@"$(ADB)" shell pm disable-user --user 0 com.google.android.tts >/dev/null 2>&1 || true
+	@i=0; while [ "$$i" -lt 10 ] && "$(ADB)" shell 'dumpsys window windows' 2>/dev/null | grep -q "Application Not Responding"; do \
+		android input tap --idle-interval=0 --match=first "id=android:id/aerr_wait" >/dev/null 2>&1 || \
+			"$(ADB)" shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true; \
+		sleep 1; \
+		i=$$((i+1)); \
+	done
 
 stop-emulator:
 	@echo "Stopping emulator..."
-	android emulator stop $(AVD_NAME)
+	android emulator stop "$(AVD_NAME)"
 
 run: build
 	@echo "Deploying and running application..."
