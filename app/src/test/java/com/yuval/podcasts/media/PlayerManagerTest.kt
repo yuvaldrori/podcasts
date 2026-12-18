@@ -7,16 +7,20 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaBrowser
 import com.yuval.podcasts.data.repository.SettingsRepository
 import com.yuval.podcasts.data.db.entity.Episode
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -339,6 +343,29 @@ class PlayerManagerTest {
 
         assertEquals(1L, observedPos)
         posJob.cancel()
+    }
+
+    @Test
+    fun setPlaybackSpeedSuspending_awaitsPersistenceBeforeReturning() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        coEvery { settingsRepository.savePlaybackSpeed(1.0f) } coAnswers {
+            entered.complete(Unit)
+            release.await()
+        }
+
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            playerManager.setPlaybackSpeedSuspending(1.0f)
+        }
+
+        assertTrue("Expected savePlaybackSpeed to be invoked", entered.isCompleted)
+        assertFalse("setPlaybackSpeedSuspending must await persistence before returning", job.isCompleted)
+
+        release.complete(Unit)
+        job.join()
+
+        assertEquals(1.0f, playerManager.playbackSpeed.value)
+        verify(exactly = 1) { mediaController.setPlaybackParameters(PlaybackParameters(1.0f)) }
     }
 }
 

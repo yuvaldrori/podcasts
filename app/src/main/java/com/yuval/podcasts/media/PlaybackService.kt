@@ -277,6 +277,7 @@ class PlaybackService : MediaLibraryService() {
 
         scheduleLazyCastInit(listener)
         observeSkipSilence(serviceScope, mainDispatcher, settingsRepository, exoPlayer)
+        observePlaybackSpeed(serviceScope, mainDispatcher, settingsRepository) { currentPlayer }
         observeVolumeBoost()
         startPeriodicPositionSaver()
         observeQueue()
@@ -419,6 +420,22 @@ class PlaybackService : MediaLibraryService() {
         return scope.launch(dispatcher) {
             settingsRepository.skipSilenceFlow.collect { enabled ->
                 exoPlayer.skipSilenceEnabled = enabled
+            }
+        }
+    }
+
+    internal fun observePlaybackSpeed(
+        scope: CoroutineScope,
+        dispatcher: CoroutineDispatcher,
+        settingsRepository: SettingsRepository,
+        getCurrentPlayer: () -> Player
+    ): Job {
+        return scope.launch(dispatcher) {
+            settingsRepository.playbackSpeedFlow.collect { speed ->
+                val player = getCurrentPlayer()
+                if (player.playbackParameters.speed != speed) {
+                    player.setPlaybackParameters(PlaybackParameters(speed))
+                }
             }
         }
     }

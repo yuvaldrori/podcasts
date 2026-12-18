@@ -130,4 +130,27 @@ class PodcastAppFunctionsTest {
         verify { playerManager.seekBackward(Constants.SEEK_BACKWARD_MS) }
         assertEquals("Skipped backward 15 seconds", result)
     }
+
+    @Test
+    fun `setPlaybackSpeed sets 1x speed via playerManager`() = runTest {
+        val result = appFunctions.setPlaybackSpeed(1)
+        coVerify(exactly = 1) { playerManager.setPlaybackSpeedSuspending(Constants.PLAYBACK_SPEED_NORMAL) }
+        assertEquals("Playback speed set to 1x", result)
+    }
+
+    @Test
+    fun `setPlaybackSpeed sets 2x speed via playerManager`() = runTest {
+        val result = appFunctions.setPlaybackSpeed(2)
+        coVerify(exactly = 1) { playerManager.setPlaybackSpeedSuspending(Constants.PLAYBACK_SPEED_FAST) }
+        assertEquals("Playback speed set to 2x", result)
+    }
+
+    @Test
+    fun `setPlaybackSpeed rejects unsupported speeds`() = runTest {
+        listOf(0, -1, 3).forEach { invalidSpeed ->
+            val result = appFunctions.setPlaybackSpeed(invalidSpeed)
+            assertEquals("Playback speed can only be set to 1x or 2x", result)
+        }
+        coVerify(exactly = 0) { playerManager.setPlaybackSpeedSuspending(any()) }
+    }
 }

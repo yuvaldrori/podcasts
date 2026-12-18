@@ -1,6 +1,7 @@
 package com.yuval.podcasts.appfunctions
 
 import androidx.appfunctions.AppFunctionDeclaration
+import androidx.appfunctions.AppFunctionIntValueConstraint
 import androidx.appfunctions.AppFunctionService
 import androidx.appfunctions.AppFunctionServiceEntryPoint
 import com.yuval.podcasts.data.Constants
@@ -50,6 +51,16 @@ class PodcastAppFunctions @Inject constructor(
     fun nextEpisode(): String {
         playerManager.seekToNextMediaItem()
         return "Playing next episode"
+    }
+
+    suspend fun setPlaybackSpeed(speed: Int): String {
+        val targetSpeed = when (speed) {
+            1 -> Constants.PLAYBACK_SPEED_NORMAL
+            2 -> Constants.PLAYBACK_SPEED_FAST
+            else -> return "Playback speed can only be set to 1x or 2x"
+        }
+        playerManager.setPlaybackSpeedSuspending(targetSpeed)
+        return "Playback speed set to ${speed}x"
     }
 
     suspend fun refreshNewEpisodes(): String {
@@ -147,6 +158,20 @@ abstract class PodcastAppFunctionServiceEntryPoint : AppFunctionService() {
     suspend fun nextEpisode(): String = podcastAppFunctions.nextEpisode()
 
     /**
+     * Sets the podcast playback speed to either 1x (normal speed) or 2x (double speed).
+     * Use this when the user asks to change playback speed, play at normal speed, slow down,
+     * speed up, or play at double speed.
+     *
+     * @param speed The desired playback speed multiplier: `1` for 1x (normal) or `2` for 2x (double speed).
+     * @return A status message confirming the updated playback speed.
+     */
+    @AppFunctionDeclaration(isDescribedByKDoc = true)
+    suspend fun setPlaybackSpeed(
+        @AppFunctionIntValueConstraint(enumValues = [1, 2])
+        speed: Int
+    ): String = podcastAppFunctions.setPlaybackSpeed(speed)
+
+    /**
      * Syncs, updates, or refreshes all subscribed podcasts to check for newly released episodes.
      * Use this to fetch the latest feeds and update subscription metadata.
      *
@@ -181,4 +206,5 @@ abstract class PodcastAppFunctionServiceEntryPoint : AppFunctionService() {
 @InstallIn(SingletonComponent::class)
 internal interface PodcastAppFunctionsEntryPoint {
     fun podcastAppFunctions(): PodcastAppFunctions
+    fun settingsRepository(): com.yuval.podcasts.data.repository.SettingsRepository
 }

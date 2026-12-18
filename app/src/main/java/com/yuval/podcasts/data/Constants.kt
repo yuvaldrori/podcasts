@@ -7,7 +7,9 @@ object Constants {
     const val DATABASE_NAME = "podcasts_db"
     
     // Media & Playback
-    const val DEFAULT_PLAYBACK_SPEED = 2.0f
+    const val PLAYBACK_SPEED_NORMAL = 1.0f
+    const val PLAYBACK_SPEED_FAST = 2.0f
+    const val DEFAULT_PLAYBACK_SPEED = PLAYBACK_SPEED_FAST
     val SEEK_FORWARD_MS = 30.seconds.inWholeMilliseconds
     val SEEK_BACKWARD_MS = 30.seconds.inWholeMilliseconds
     val SAVE_POSITION_INTERVAL_MS = 15.seconds.inWholeMilliseconds

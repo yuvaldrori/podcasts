@@ -31,7 +31,7 @@ data class PlayerUiState(
     val isConnected: Boolean = false,
     val currentPosition: Long = 0L,
     val duration: Long = 0L,
-    val playbackSpeed: Float = 1.0f,
+    val playbackSpeed: Float = Constants.PLAYBACK_SPEED_NORMAL,
     val currentEpisode: Episode? = null
 )
 
@@ -169,7 +169,11 @@ class PlayerViewModel @Inject constructor(
 
     fun toggleSpeed() {
         val currentSpeed = playerManager.playbackSpeed.value
-        val newSpeed = if (currentSpeed >= PLAYBACK_SPEED_FAST) PLAYBACK_SPEED_NORMAL else PLAYBACK_SPEED_FAST
+        val newSpeed = if (currentSpeed >= Constants.PLAYBACK_SPEED_FAST) {
+            Constants.PLAYBACK_SPEED_NORMAL
+        } else {
+            Constants.PLAYBACK_SPEED_FAST
+        }
         setSpeed(newSpeed)
     }
 
@@ -201,10 +205,5 @@ class PlayerViewModel @Inject constructor(
         if (episode.localFilePath != null && !File(episode.localFilePath).exists()) {
             enqueueEpisodeUseCase(episode)
         }
-    }
-
-    companion object {
-        private const val PLAYBACK_SPEED_NORMAL = 1.0f
-        private const val PLAYBACK_SPEED_FAST = 2.0f
     }
 }

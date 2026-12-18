@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yuval.podcasts.PodcastApplication
+import com.yuval.podcasts.data.Constants
 import com.yuval.podcasts.data.db.AppDatabase
 import com.yuval.podcasts.data.db.entity.Episode
 import com.yuval.podcasts.data.db.entity.Podcast
@@ -134,5 +135,26 @@ class PodcastAppFunctionsIntegrationTest {
     fun testMoveSubscriptionToBottom_notFound() = runBlocking {
         val result = appFunctions.moveSubscriptionToBottom("Non-existent podcast")
         assertEquals("Could not find a podcast subscription matching 'Non-existent podcast'", result)
+    }
+
+    @Test
+    fun testSetPlaybackSpeed_persistsValidSpeedsAndRejectsUnsupported() = runBlocking {
+        val entryPoint = EntryPointAccessors.fromApplication(app, PodcastAppFunctionsEntryPoint::class.java)
+        val realAppFunctions = entryPoint.podcastAppFunctions()
+        val settingsRepository = entryPoint.settingsRepository()
+        val originalSpeed = settingsRepository.getPlaybackSpeed()
+
+        try {
+            assertEquals("Playback speed set to 1x", realAppFunctions.setPlaybackSpeed(1))
+            assertEquals(Constants.PLAYBACK_SPEED_NORMAL, settingsRepository.getPlaybackSpeed())
+
+            assertEquals("Playback speed set to 2x", realAppFunctions.setPlaybackSpeed(2))
+            assertEquals(Constants.PLAYBACK_SPEED_FAST, settingsRepository.getPlaybackSpeed())
+
+            assertEquals("Playback speed can only be set to 1x or 2x", realAppFunctions.setPlaybackSpeed(3))
+            assertEquals(Constants.PLAYBACK_SPEED_FAST, settingsRepository.getPlaybackSpeed())
+        } finally {
+            settingsRepository.savePlaybackSpeed(originalSpeed)
+        }
     }
 }

@@ -73,7 +73,7 @@ class PlayerManager @Inject constructor(
     private val _duration = MutableStateFlow(0L)
     val duration: StateFlow<Long> = _duration.asStateFlow()
 
-    private val _playbackSpeed = MutableStateFlow(1.0f)
+    private val _playbackSpeed = MutableStateFlow(Constants.PLAYBACK_SPEED_NORMAL)
     val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
 
     private val _currentMediaId = MutableStateFlow<String?>(null)
@@ -318,10 +318,15 @@ class PlayerManager @Inject constructor(
     fun setPlaybackSpeed(speed: Float) {
         _playbackSpeed.update { speed }
         scope.launch {
-            settingsRepository.savePlaybackSpeed(speed)
-            val browser = awaitController()
-            browser?.setPlaybackParameters(PlaybackParameters(speed))
+            setPlaybackSpeedSuspending(speed)
         }
+    }
+
+    suspend fun setPlaybackSpeedSuspending(speed: Float) {
+        _playbackSpeed.update { speed }
+        settingsRepository.savePlaybackSpeed(speed)
+        val browser = awaitController()
+        browser?.setPlaybackParameters(PlaybackParameters(speed))
     }
 
     fun seekToNextMediaItem() {

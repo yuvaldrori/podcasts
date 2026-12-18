@@ -1,6 +1,7 @@
 package com.yuval.podcasts.media
 
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import com.yuval.podcasts.data.db.entity.Episode
 import com.yuval.podcasts.data.repository.SettingsRepository
@@ -235,6 +236,40 @@ class PlaybackServiceTest {
 
         verify(exactly = 1) { exoPlayer.release() }
         verify(exactly = 0) { castPlayer.release() }
+    }
+
+    @Test
+    fun observePlaybackSpeed_updatesCurrentPlayer_whenFlowEmitsAndSkipsMatchingSpeed() = runTest {
+        val speedFlow = kotlinx.coroutines.flow.MutableStateFlow(2.0f)
+        val settingsRepository = mockk<SettingsRepository>(relaxed = true)
+        every { settingsRepository.playbackSpeedFlow } returns speedFlow
+
+        var currentParams = PlaybackParameters(1.0f)
+        val player = mockk<Player>(relaxed = true)
+        every { player.playbackParameters } answers { currentParams }
+        every { player.setPlaybackParameters(any()) } answers {
+            currentParams = firstArg()
+        }
+
+        val service = PlaybackService()
+        val job = service.observePlaybackSpeed(
+            this,
+            UnconfinedTestDispatcher(testScheduler),
+            settingsRepository
+        ) { player }
+
+        verify(exactly = 1) { player.setPlaybackParameters(PlaybackParameters(2.0f)) }
+
+        // Emitting the same speed already applied on the player should not trigger a duplicate call
+        speedFlow.value = 1.0f
+        verify(exactly = 1) { player.setPlaybackParameters(PlaybackParameters(1.0f)) }
+
+        // Setting params directly before emitting matching speed skips redundant update
+        currentParams = PlaybackParameters(2.0f)
+        speedFlow.value = 2.0f
+        verify(exactly = 1) { player.setPlaybackParameters(PlaybackParameters(2.0f)) }
+
+        job.cancel()
     }
 }
 

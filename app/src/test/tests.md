@@ -79,7 +79,7 @@ These tests verify RSS fetching, conditional caching, cancellation, and XML/date
 ## 🎧 Media Player Tests
 *Located in: `app/src/test/java/com/yuval/podcasts/media/` and `app/src/androidTest/java/com/yuval/podcasts/media/`*
 
-*   **`PlaybackServiceTest`**: Verifies `PlaybackServicePlayerListener` transitions (`AUTO`/`REPEAT` mark-played & remove-from-queue, synchronous cached-position seeking, saving position only on user pause, not buffering) and lazy `CastPlayer` listener transfer and safe player release.
+*   **`PlaybackServiceTest`**: Verifies `PlaybackServicePlayerListener` transitions (`AUTO`/`REPEAT` mark-played & remove-from-queue, synchronous cached-position seeking, saving position only on user pause, not buffering), lazy `CastPlayer` listener transfer, safe player release, and `observePlaybackSpeed` propagating `SettingsRepository.playbackSpeedFlow` updates to `currentPlayer`.
 *   **`PlaybackServiceQueueSyncTest`**: Verifies surgical queue sync preserves playback index, removing a playing middle episode transitions cleanly to the next episode with playback active, Cast sessions skip redundant `replaceMediaItem` calls, and omitted/unmappable `MediaItem`s remain ID-aligned without index shifts.
 *   **`PlaybackServiceMetadataSyncTest`**: Verifies non-playing queue item metadata updates via `replaceMediaItem` without replacing the currently playing item or calling `setMediaItems`.
 *   **`PlaybackServiceCustomCommandTest`**: Verifies `REWIND_30` and `SKIP_30` custom commands seek `currentPlayer` and return `SessionResult.RESULT_SUCCESS`.
@@ -90,7 +90,7 @@ These tests verify RSS fetching, conditional caching, cancellation, and XML/date
 *   **`MediaLibraryCallbackTest`**: Invokes `PlaybackService`'s real `onGetLibraryRoot` and `onGetChildren` callbacks for Android Auto browsing, verifying root/queue folders and full episode + podcast metadata mapping.
 *   **`MediaButtonRemappingTest`**: Invokes `PlaybackService`'s real `onMediaButtonEvent` callback to verify `KEYCODE_MEDIA_NEXT` and `KEYCODE_MEDIA_PREVIOUS` seek forward and backward on `currentPlayer`.
 *   **`PlaybackResumptionTest`**: Invokes `PlaybackService`'s real `onPlaybackResumption` callback to verify restoring the last-played episode index and position, fallback to index 0 when missing, and empty-queue handling.
-*   **`PlayerManagerTest`**: Verifies `PlayerManager` speed sync, play/pause toggle, bounded seeks, `playQueue` with podcast metadata, `STATE_ENDED` clearing, buffering `isPlaying` stability, `onPlayWhenReadyChanged(false)` transition from playing, monotonic `onPositionDiscontinuity` emission, `stopAndClear` resetting active state, and `release()` preserving singleton scope.
+*   **`PlayerManagerTest`**: Verifies `PlayerManager` speed sync (including `setPlaybackSpeedSuspending` awaiting persistence before returning), play/pause toggle, bounded seeks, `playQueue` with podcast metadata, `STATE_ENDED` clearing, buffering `isPlaying` stability, `onPlayWhenReadyChanged(false)` transition from playing, monotonic `onPositionDiscontinuity` emission, `stopAndClear` resetting active state, and `release()` preserving singleton scope.
 *   **`PlayerManagerInitializationTest`**: Subscribes to `currentPosition` before controller connection and verifies `setupControllerListener()` pushes the paused controller's initial position (`45000L`) to already-subscribed collectors.
 *   **`MediaSessionIntegrationTest` (instrumented)**: Connects a real `MediaController` to `PlaybackService`, verifies custom commands return `RESULT_SUCCESS`, and deterministically toggles `play()`/`pause()` via `Player.Listener` callbacks.
 *   **`MediaBrowserIntegrationTest` (instrumented)**: Connects a real `MediaBrowser` to `PlaybackService` and verifies `getLibraryRoot`, `getChildren("root")`, and `getChildren("queue")` return `LibraryResult.RESULT_SUCCESS` with expected browse items.
@@ -121,8 +121,8 @@ These tests verify RSS fetching, conditional caching, cancellation, and XML/date
 ## 📱 AppFunctions Tests
 *Located in: `app/src/test/java/com/yuval/podcasts/appfunctions/` and `app/src/androidTest/java/com/yuval/podcasts/appfunctions/`*
 
-*   **`PodcastAppFunctionsTest`**: Unit tests verifying voice commands delegate to `PlayerManager` with expected seek constants, `addDebugLog`, `refreshNewEpisodes`, and subscription resolution fallback hierarchy.
-*   **`PodcastAppFunctionsIntegrationTest` (instrumented)**: Verifies real Hilt resolution via `EntryPointAccessors`, real `LogManager` log persistence for `addDebugLog`, and real in-memory Room DB persistence for `refreshNewEpisodes` and `moveSubscriptionToBottom` (both reordering matched subscriptions and returning not-found messages).
+*   **`PodcastAppFunctionsTest`**: Unit tests verifying voice commands delegate to `PlayerManager` with expected seek constants, `setPlaybackSpeed` (supporting `1x` and `2x`, awaiting speed persistence via `setPlaybackSpeedSuspending`, and rejecting unsupported speeds), `addDebugLog`, `refreshNewEpisodes`, and subscription resolution fallback hierarchy.
+*   **`PodcastAppFunctionsIntegrationTest` (instrumented)**: Verifies real Hilt resolution via `EntryPointAccessors`, real `LogManager` log persistence for `addDebugLog`, real DataStore persistence and invalid-speed rejection for `setPlaybackSpeed`, and real in-memory Room DB persistence for `refreshNewEpisodes` and `moveSubscriptionToBottom` (both reordering matched subscriptions and returning not-found messages).
 
 ## ⚡ Macrobenchmark Tests
 *Located in: `benchmark/src/main/java/com/yuval/podcasts/benchmark/`*
