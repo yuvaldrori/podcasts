@@ -134,18 +134,20 @@ class DownloadWorkerStreamTest {
     )
 
     private fun stubSuccessfulResponse(bodyBytes: ByteArray) {
-        val call = mockk<Call>(relaxed = true)
-        val callbackSlot = io.mockk.slot<Callback>()
-        every { okHttpClient.newCall(any()) } returns call
-        every { call.enqueue(capture(callbackSlot)) } answers {
-            val response = Response.Builder()
-                .request(Request.Builder().url("https://example.com/audio.mp3").build())
-                .protocol(Protocol.HTTP_1_1)
-                .code(200)
-                .message("OK")
-                .body(bodyBytes.toResponseBody("audio/mpeg".toMediaTypeOrNull()))
-                .build()
-            callbackSlot.captured.onResponse(call, response)
+        every { okHttpClient.newCall(any()) } answers {
+            val req = firstArg<Request>()
+            val call = mockk<Call>(relaxed = true)
+            every { call.enqueue(any()) } answers {
+                val response = Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(bodyBytes.toResponseBody("audio/mpeg".toMediaTypeOrNull()))
+                    .build()
+                firstArg<Callback>().onResponse(call, response)
+            }
+            call
         }
     }
 
