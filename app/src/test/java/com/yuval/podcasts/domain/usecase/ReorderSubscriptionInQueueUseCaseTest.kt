@@ -3,7 +3,6 @@ package com.yuval.podcasts.domain.usecase
 import com.yuval.podcasts.data.db.entity.Episode
 import com.yuval.podcasts.data.db.entity.EpisodeWithPodcast
 import com.yuval.podcasts.data.db.entity.Podcast
-import com.yuval.podcasts.data.db.entity.QueueState
 import com.yuval.podcasts.data.repository.PodcastRepository
 import io.mockk.coEvery
 import io.mockk.coVerify

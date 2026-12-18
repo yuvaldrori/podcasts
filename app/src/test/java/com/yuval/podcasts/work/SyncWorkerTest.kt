@@ -1,9 +1,14 @@
 package com.yuval.podcasts.work
 
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.ServiceInfo
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.ForegroundInfo
 import androidx.work.ListenableWorker
 import androidx.work.testing.TestListenableWorkerBuilder
+import com.yuval.podcasts.data.Constants
 import com.yuval.podcasts.data.db.entity.Podcast
 import com.yuval.podcasts.data.repository.PodcastRepository
 import com.yuval.podcasts.utils.LogManager
@@ -15,6 +20,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 
 @RunWith(RobolectricTestRunner::class)
 class SyncWorkerTest {
@@ -76,5 +82,37 @@ class SyncWorkerTest {
 
         worker.doWork()
         Unit
+    }
+
+    @Test
+    fun `notifyProgress is suppressed when worker is stopped`() {
+        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val shadowNotificationManager = Shadows.shadowOf(notificationManager)
+        shadowNotificationManager.allNotifications.clear()
+
+        val worker = spyk(
+            TestListenableWorkerBuilder<SyncWorker>(context)
+                .setWorkerFactory(object : androidx.work.WorkerFactory() {
+                    override fun createWorker(
+                        appContext: Context,
+                        workerClassName: String,
+                        workerParameters: androidx.work.WorkerParameters
+                    ): ListenableWorker = SyncWorker(appContext, workerParameters, repository, logManager)
+                })
+                .build()
+        )
+        val foregroundInfo = ForegroundInfo(
+            Constants.NOTIFICATION_ID_SYNC,
+            mockk<Notification>(relaxed = true),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        )
+
+        every { worker.isStopped } returns true
+        worker.notifyProgress(foregroundInfo)
+        assertEquals(0, shadowNotificationManager.allNotifications.size)
+
+        every { worker.isStopped } returns false
+        worker.notifyProgress(foregroundInfo)
+        assertEquals(1, shadowNotificationManager.allNotifications.size)
     }
 }

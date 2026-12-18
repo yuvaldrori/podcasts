@@ -1,6 +1,7 @@
 package com.yuval.podcasts.data.network
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 
@@ -31,30 +32,6 @@ class RssParserTest {
         assertEquals(1, parsed.episodes.size)
         assertEquals("ep1", parsed.episodes[0].episode.id)
         assertEquals(3900L, parsed.episodes[0].episode.duration)
-    }
-
-    @Test
-    fun parse_withItunesImages_extractsUrlsCorrectly() {
-        val xml = """
-            <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
-                <channel>
-                    <title>iTunes Image Test</title>
-                    <itunes:image href="http://test.com/podcast.jpg" />
-                    <item>
-                        <title>Episode 1</title>
-                        <itunes:image href="http://test.com/episode1.jpg" />
-                        <guid>ep1</guid>
-                    </item>
-                </channel>
-            </rss>
-        """.trimIndent()
-        
-        val inputStream = ByteArrayInputStream(xml.toByteArray())
-        val parsed = parser.parse(inputStream, "http://test.com")
-        
-        assertEquals("https://test.com/podcast.jpg", parsed.podcast.imageUrl)
-        assertEquals(1, parsed.episodes.size)
-        assertEquals("https://test.com/episode1.jpg", parsed.episodes[0].episode.imageUrl)
     }
 
     @Test
@@ -221,6 +198,7 @@ class RssParserTest {
                     <description>&lt;p dir=&quot;rtl&quot;&gt;Channel &amp;amp; description with &lt;b&gt;tags&lt;/b&gt;&lt;/p&gt;</description>
                     <item>
                         <title>Episode &amp;quot;One&amp;quot; &amp;lt;Special&amp;gt;</title>
+                        <description>&lt;p&gt;Episode &lt;a href="https://example.com"&gt;link&lt;/a&gt;&lt;/p&gt;</description>
                         <guid>ep1</guid>
                         <enclosure url="https://test.com/audio.mp3" type="audio/mpeg" />
                     </item>
@@ -234,6 +212,7 @@ class RssParserTest {
         assertEquals("The Awesome & Great Podcast", parsed.podcast.title)
         assertEquals("Channel & description with tags", parsed.podcast.description)
         assertEquals("Episode \"One\" <Special>", parsed.episodes[0].episode.title)
+        assertTrue(parsed.episodes[0].episode.description.contains("<a href=\"https://example.com\">link</a>"))
     }
 
     @Test

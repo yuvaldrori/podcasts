@@ -7,7 +7,6 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaBrowser
 import com.yuval.podcasts.data.repository.SettingsRepository
 import com.yuval.podcasts.data.db.entity.Episode
-import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk

@@ -10,7 +10,6 @@ import com.yuval.podcasts.data.db.entity.Podcast
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.test.UnconfinedTestDispatcher

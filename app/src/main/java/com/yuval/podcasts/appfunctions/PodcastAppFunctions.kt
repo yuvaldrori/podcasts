@@ -9,7 +9,10 @@ import com.yuval.podcasts.domain.usecase.RefreshAllPodcastsSyncUseCase
 import com.yuval.podcasts.domain.usecase.ReorderSubscriptionInQueueUseCase
 import com.yuval.podcasts.media.PlayerManager
 import com.yuval.podcasts.utils.LogManager
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
 import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 
@@ -172,4 +175,10 @@ abstract class PodcastAppFunctionServiceEntryPoint : AppFunctionService() {
      */
     @AppFunctionDeclaration(isDescribedByKDoc = true)
     suspend fun addDebugLog(message: String): String = podcastAppFunctions.addDebugLog(message)
+}
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+internal interface PodcastAppFunctionsEntryPoint {
+    fun podcastAppFunctions(): PodcastAppFunctions
 }

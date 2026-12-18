@@ -86,11 +86,18 @@ interface EpisodeDao {
     @Query("SELECT * FROM episodes WHERE id = :id")
     suspend fun getEpisodeWithPodcast(id: String): EpisodeWithPodcast?
 
+    /** Marks a queued episode as downloading; returns 0 if the episode is no longer in the queue. */
+    @Query("UPDATE episodes SET downloadStatus = :status, localFilePath = NULL WHERE id = :id AND id IN (SELECT episodeId FROM queue)")
+    suspend fun markDownloadingIfQueued(
+        id: String,
+        status: Int = DownloadStatus.DOWNLOADING.value
+    ): Int
+
     @Query("UPDATE episodes SET downloadStatus = :status, localFilePath = :path WHERE id = :id")
     suspend fun updateDownloadStatus(id: String, status: Int, path: String?)
 
     @Query("UPDATE episodes SET downloadStatus = :status, localFilePath = :path WHERE id = :id AND downloadStatus = :expectedStatus")
-    suspend fun updateDownloadStatusAfterSuccess(id: String, status: Int, path: String?, expectedStatus: Int = DownloadStatus.DOWNLOADING.value)
+    suspend fun updateDownloadStatusAfterSuccess(id: String, status: Int, path: String?, expectedStatus: Int = DownloadStatus.DOWNLOADING.value): Int
 
     @Query("UPDATE episodes SET isPlayed = :isPlayed, completedAt = :completedAt WHERE id = :id")
     suspend fun updatePlaybackStatus(id: String, isPlayed: Boolean, completedAt: Long? = null)

@@ -1,6 +1,7 @@
 package com.yuval.podcasts.work
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
@@ -38,6 +39,7 @@ abstract class BaseSyncWorker(
                 workerTag = workerTag,
                 logManager = logManager,
                 setForegroundFn = { setForeground(it) },
+                notifyProgressFn = ::notifyProgress,
                 setProgressFn = { setProgress(it) }
             )
             progressReporter.setInitialForeground { createForegroundInfo(0, total) }
@@ -66,6 +68,12 @@ abstract class BaseSyncWorker(
                 Result.failure()
             }
         }
+    }
+
+    @VisibleForTesting
+    internal fun notifyProgress(foregroundInfo: ForegroundInfo) {
+        if (isStopped) return
+        WorkerNotificationHelper.notify(applicationContext, foregroundInfo)
     }
 
     private fun createForegroundInfo(progress: Int, total: Int): ForegroundInfo {

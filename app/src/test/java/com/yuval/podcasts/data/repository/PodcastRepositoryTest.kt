@@ -17,8 +17,8 @@ import com.yuval.podcasts.data.db.entity.NetworkEpisodeWithChapters
 import com.yuval.podcasts.data.db.entity.Podcast
 import com.yuval.podcasts.data.db.entity.ParsedPodcast
 import com.yuval.podcasts.data.db.entity.QueueState
-import com.yuval.podcasts.utils.MainDispatcherRule
 import com.yuval.podcasts.utils.LogManager
+import com.yuval.podcasts.work.DownloadCoordinator
 import io.mockk.*
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
@@ -29,13 +29,9 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 
 class PodcastRepositoryTest {
-
-    @get:Rule
-    val mainDispatcherRule = MainDispatcherRule()
 
     private lateinit var database: AppDatabase
     private lateinit var podcastApi: PodcastApi
@@ -45,6 +41,7 @@ class PodcastRepositoryTest {
     private lateinit var queueDao: QueueDao
     private lateinit var chapterDao: ChapterDao
     private lateinit var workManager: WorkManager
+    private lateinit var downloadCoordinator: DownloadCoordinator
     private lateinit var logManager: LogManager
     private lateinit var repository: PodcastRepository
 
@@ -58,6 +55,7 @@ class PodcastRepositoryTest {
         queueDao = mockk(relaxed = true)
         chapterDao = mockk(relaxed = true)
         workManager = mockk(relaxed = true)
+        downloadCoordinator = spyk(DownloadCoordinator())
         logManager = mockk(relaxed = true)
 
         val podcasts = listOf(
@@ -87,6 +85,7 @@ class PodcastRepositoryTest {
             chapterDao = chapterDao,
             workManager = workManager,
             downloadProgressTracker = DownloadProgressTracker(),
+            downloadCoordinator = downloadCoordinator,
             ioDispatcher = Dispatchers.Unconfined,
             logManager = logManager
         )
@@ -108,6 +107,7 @@ class PodcastRepositoryTest {
 
         coVerify { podcastDao.insertPodcast(match { it.feedUrl == feedUrl }) }
         coVerify { episodeDao.syncNetworkEpisodes(match { it.size == 1 && it[0].id == "ep1" }) }
+        coVerify(exactly = 0) { episodeDao.insertEpisodes(any()) }
     }
 
     @Test
@@ -131,19 +131,6 @@ class PodcastRepositoryTest {
                 emptyList()
             )
         }
-    }
-
-    @Test
-    fun fetchAndStorePodcast_usesSyncNetworkEpisodes_preventsOverwritingUserStates() = runBlocking {
-        val feedUrl = "http://test.com/feed"
-        val podcast = Podcast(feedUrl, "Title", "Desc", "Img", "Web")
-        val networkEpisodes = listOf(NetworkEpisodeWithChapters(com.yuval.podcasts.data.db.entity.NetworkEpisode("ep1", feedUrl, "Ep1", "Desc", "audio", null, null, 0L, 0L), emptyList()))
-        stubFetchPodcastData(feedUrl, ParsedPodcast(podcast, networkEpisodes))
-
-        repository.fetchAndStorePodcast(feedUrl)
-
-        coVerify { episodeDao.syncNetworkEpisodes(match { it.size == 1 && it[0].id == "ep1" }) }
-        coVerify(exactly = 0) { episodeDao.insertEpisodes(any()) }
     }
 
     @Test
@@ -178,6 +165,7 @@ class PodcastRepositoryTest {
                 chapterDao = chapterDao,
                 workManager = workManager,
                 downloadProgressTracker = DownloadProgressTracker(),
+                downloadCoordinator = downloadCoordinator,
                 ioDispatcher = dedicatedIoDispatcher,
                 logManager = logManager
             )
@@ -216,11 +204,14 @@ class PodcastRepositoryTest {
 
             repository.unsubscribePodcast(feedUrl)
 
-            coVerify { database.withTransaction(any()) }
-            coVerify { episodeDao.getEpisodesForPodcastSync(feedUrl) }
-            coVerify { queueDao.removeFromQueueBulk(listOf("ep1", "ep2")) }
-            coVerify { episodeDao.deleteEpisodesByPodcast(feedUrl) }
-            coVerify { podcastDao.deletePodcast(feedUrl) }
+            coVerify(exactly = 1) { queueDao.removeFromQueueBulk(listOf("ep1", "ep2")) }
+            coVerifyOrder {
+                queueDao.removeFromQueueBulk(listOf("ep1", "ep2"))
+                downloadCoordinator.cancelEpisode("ep1")
+                downloadCoordinator.cancelEpisode("ep2")
+                episodeDao.deleteEpisodesByPodcast(feedUrl)
+                podcastDao.deletePodcast(feedUrl)
+            }
             assertFalse("Downloaded local file must be deleted on unsubscribe", tempFile.exists())
         } finally {
             tempFile.delete()
@@ -245,21 +236,37 @@ class PodcastRepositoryTest {
                 com.yuval.podcasts.data.db.entity.DownloadStatus.DOWNLOADED.value,
                 tempFile.absolutePath, false, 0L
             )
-            coEvery { episodeDao.getEpisodeById("ep1") } returns ep
+            var insideTransaction = false
+            var readInsideTransaction = false
+            val txSlot = slot<suspend () -> Any>()
+            coEvery { database.withTransaction(capture(txSlot)) } coAnswers {
+                insideTransaction = true
+                try {
+                    txSlot.captured.invoke()
+                } finally {
+                    insideTransaction = false
+                }
+            }
+            coEvery { episodeDao.getEpisodeById("ep1") } answers {
+                readInsideTransaction = insideTransaction
+                ep
+            }
 
             repository.removeFromQueue("ep1")
 
-            // Queue removal + download-status reset must happen atomically inside a transaction.
+            org.junit.Assert.assertTrue("getEpisodeById must run inside withTransaction", readInsideTransaction)
+            // Queue removal + download-status reset must happen atomically inside a transaction
+            // before cancelling any active download in DownloadCoordinator.
             coVerify { database.withTransaction(any()) }
-            coVerify { queueDao.removeFromQueue("ep1") }
-            coVerify {
+            coVerifyOrder {
+                queueDao.removeFromQueue("ep1")
                 episodeDao.updateDownloadStatus(
                     "ep1",
                     com.yuval.podcasts.data.db.entity.DownloadStatus.NOT_DOWNLOADED.value,
                     null
                 )
+                downloadCoordinator.cancelEpisode("ep1")
             }
-            coVerify { workManager.cancelUniqueWork("${com.yuval.podcasts.data.Constants.WORK_TAG_DOWNLOAD_PREFIX}ep1") }
             // The local file is deleted.
             assertFalse(tempFile.exists())
         } finally {
@@ -355,42 +362,61 @@ class PodcastRepositoryTest {
     @Test
     fun requeueMissingDownloads_verifiesPhysicalFiles() = runTest {
         val tempFile = java.io.File.createTempFile("exists_audio", ".mp3").apply { deleteOnExit() }
-        
-        // Ep 1: remote, downloadStatus = 2 but file missing -> should re-download
-        val ep1 = Episode("ep1", "feedUrl", "Ep1", "Desc", "http://example.com/audio1.mp3", null, null, 1000L, 0L, 2, "/nonexistent/path.mp3", false, 0L)
-        // Ep 2: local episode -> should skip
-        val ep2 = Episode("ep2", com.yuval.podcasts.data.Constants.LOCAL_PODCAST_FEED_URL, "Ep2", "Desc", "/local/path.mp3", null, null, 2000L, 0L, 2, "/local/path.mp3", false, 0L)
-        // Ep 3: remote, downloadStatus = 2 and file exists -> should skip
-        val ep3 = Episode("ep3", "feedUrl", "Ep3", "Desc", "http://example.com/audio3.mp3", null, null, 3000L, 0L, 2, tempFile.absolutePath, false, 0L)
-        
-        coEvery { queueDao.getQueueEpisodesSync() } returns listOf(ep1, ep2, ep3)
-        coEvery { workManager.enqueueUniqueWork(any<String>(), any<androidx.work.ExistingWorkPolicy>(), any<androidx.work.OneTimeWorkRequest>()) } returns mockk()
-        
-        repository.requeueMissingDownloads()
-        
-        coVerify(exactly = 1) { 
-            workManager.enqueueUniqueWork(
-                "${com.yuval.podcasts.data.Constants.WORK_TAG_DOWNLOAD_PREFIX}ep1", 
-                any<androidx.work.ExistingWorkPolicy>(), 
-                any<androidx.work.OneTimeWorkRequest>()
-            ) 
+        try {
+            // Ep 1: remote, downloadStatus = 2 but file missing -> should re-download
+            val ep1 = Episode("ep1", "feedUrl", "Ep1", "Desc", "http://example.com/audio1.mp3", null, null, 1000L, 0L, 2, "/nonexistent/path.mp3", false, 0L)
+            // Ep 2: local episode -> should skip
+            val ep2 = Episode("ep2", com.yuval.podcasts.data.Constants.LOCAL_PODCAST_FEED_URL, "Ep2", "Desc", "/local/path.mp3", null, null, 2000L, 0L, 2, "/local/path.mp3", false, 0L)
+            // Ep 3: remote, downloadStatus = 2 and file exists -> should skip
+            val ep3 = Episode("ep3", "feedUrl", "Ep3", "Desc", "http://example.com/audio3.mp3", null, null, 3000L, 0L, 2, tempFile.absolutePath, false, 0L)
+
+            coEvery { queueDao.getQueueEpisodesSync() } returns listOf(ep1, ep2, ep3)
+            coEvery { workManager.enqueueUniqueWork(any<String>(), any<androidx.work.ExistingWorkPolicy>(), any<androidx.work.OneTimeWorkRequest>()) } returns mockk()
+
+            repository.requeueMissingDownloads()
+
+            val requestSlot = slot<androidx.work.OneTimeWorkRequest>()
+            coVerify(exactly = 1) {
+                workManager.enqueueUniqueWork(
+                    com.yuval.podcasts.data.Constants.WORK_NAME_DOWNLOAD_QUEUE,
+                    androidx.work.ExistingWorkPolicy.KEEP,
+                    capture(requestSlot)
+                )
+            }
+            assertFalse("Background requeue must not be expedited", requestSlot.captured.workSpec.expedited)
+            org.junit.Assert.assertTrue("Background requeue must set drain flag", downloadCoordinator.consumeDrainRequest())
+        } finally {
+            tempFile.delete()
         }
-        coVerify(exactly = 0) { 
-            workManager.enqueueUniqueWork(
-                "${com.yuval.podcasts.data.Constants.WORK_TAG_DOWNLOAD_PREFIX}ep2", 
-                any<androidx.work.ExistingWorkPolicy>(), 
-                any<androidx.work.OneTimeWorkRequest>()
-            ) 
+    }
+
+    @Test
+    fun requeueMissingDownloads_skipsEnqueueWhenAllDownloadedOrPausedForImport() = runTest {
+        val tempFile = java.io.File.createTempFile("exists_audio_2", ".mp3").apply { deleteOnExit() }
+        try {
+            val epLocal = Episode("ep2", com.yuval.podcasts.data.Constants.LOCAL_PODCAST_FEED_URL, "Ep2", "Desc", "/local/path.mp3", null, null, 2000L, 0L, 2, "/local/path.mp3", false, 0L)
+            val epDownloaded = Episode("ep3", "feedUrl", "Ep3", "Desc", "http://example.com/audio3.mp3", null, null, 3000L, 0L, 2, tempFile.absolutePath, false, 0L)
+            val epMissing = Episode("ep1", "feedUrl", "Ep1", "Desc", "http://example.com/audio1.mp3", null, null, 1000L, 0L, 2, "/nonexistent/path.mp3", false, 0L)
+
+            coEvery { queueDao.getQueueEpisodesSync() } returns listOf(epLocal, epDownloaded)
+            repository.requeueMissingDownloads()
+
+            coEvery { queueDao.getQueueEpisodesSync() } returns listOf(epMissing)
+            downloadCoordinator.withDownloadsPaused {
+                repository.requeueMissingDownloads()
+            }
+
+            coVerify(exactly = 0) {
+                workManager.enqueueUniqueWork(
+                    any<String>(),
+                    any<androidx.work.ExistingWorkPolicy>(),
+                    any<androidx.work.OneTimeWorkRequest>()
+                )
+            }
+            assertFalse("Drain flag must not be set when skipped", downloadCoordinator.consumeDrainRequest())
+        } finally {
+            tempFile.delete()
         }
-        coVerify(exactly = 0) { 
-            workManager.enqueueUniqueWork(
-                "${com.yuval.podcasts.data.Constants.WORK_TAG_DOWNLOAD_PREFIX}ep3", 
-                any<androidx.work.ExistingWorkPolicy>(), 
-                any<androidx.work.OneTimeWorkRequest>()
-            ) 
-        }
-        
-        tempFile.delete()
     }
 
     @Test

@@ -4,9 +4,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkInfo
 import androidx.work.ExistingWorkPolicy
 import com.yuval.podcasts.data.Constants
-import androidx.lifecycle.asFlow
 import com.yuval.podcasts.data.db.entity.Episode
-import com.yuval.podcasts.data.db.entity.Podcast
 import com.yuval.podcasts.data.repository.PodcastRepository
 import com.yuval.podcasts.domain.usecase.*
 import com.yuval.podcasts.utils.MainDispatcherRule
@@ -15,7 +13,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
-import app.cash.turbine.test
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,7 +21,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
-import com.yuval.podcasts.data.repository.SettingsRepository
 import androidx.lifecycle.MutableLiveData
 
 class FeedsViewModelTest {

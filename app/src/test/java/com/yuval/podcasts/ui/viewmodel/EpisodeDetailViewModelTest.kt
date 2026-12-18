@@ -29,7 +29,6 @@ class EpisodeDetailViewModelTest {
 
     private lateinit var repository: PodcastRepository
     private lateinit var enqueueEpisodeUseCase: com.yuval.podcasts.domain.usecase.EnqueueEpisodeUseCase
-    private lateinit var savedStateHandle: SavedStateHandle
 
     @Before
     fun setup() {
@@ -48,11 +47,6 @@ class EpisodeDetailViewModelTest {
         every { repository.listeningQueue } returns flowOf(emptyList())
         every { repository.getChapters(any()) } returns flowOf(emptyList())
         
-        val savedStateHandle = androidx.lifecycle.SavedStateHandle()
-        // Mock toRoute behavior manually because it relies on Bundle and Android internals which break in pure local unit tests without Robolectric
-        // A hack for unit tests is needed since toRoute() is an inline function that tries to read from a Bundle.
-        // We will just change EpisodeDetailViewModel to optionally take the ID directly for testing, or we just use Robolectric.
-        // Actually, let's just make EpisodeDetailViewModelTest use Robolectric.
         val viewModel = EpisodeDetailViewModel(repository, enqueueEpisodeUseCase, SavedStateHandle(mapOf("episodeId" to "ep1")), mainDispatcherRule.testDispatcher)
         
         // Start collection to trigger stateIn
@@ -89,11 +83,6 @@ class EpisodeDetailViewModelTest {
         every { repository.listeningQueue } returns flowOf(listOf(episodeWithPodcast))
         every { repository.getChapters(any()) } returns flowOf(emptyList())
 
-        val savedStateHandle = androidx.lifecycle.SavedStateHandle()
-        // Mock toRoute behavior manually because it relies on Bundle and Android internals which break in pure local unit tests without Robolectric
-        // A hack for unit tests is needed since toRoute() is an inline function that tries to read from a Bundle.
-        // We will just change EpisodeDetailViewModel to optionally take the ID directly for testing, or we just use Robolectric.
-        // Actually, let's just make EpisodeDetailViewModelTest use Robolectric.
         val viewModel = EpisodeDetailViewModel(repository, enqueueEpisodeUseCase, SavedStateHandle(mapOf("episodeId" to "ep1")), mainDispatcherRule.testDispatcher)
 
         val job = backgroundScope.launch { viewModel.uiState.collect {} }
@@ -112,11 +101,6 @@ class EpisodeDetailViewModelTest {
         every { repository.listeningQueue } returns flowOf(listOf(EpisodeWithPodcast(episodeInQueue, podcast)))
         every { repository.getChapters(any()) } returns flowOf(emptyList())
 
-        val savedStateHandle = androidx.lifecycle.SavedStateHandle()
-        // Mock toRoute behavior manually because it relies on Bundle and Android internals which break in pure local unit tests without Robolectric
-        // A hack for unit tests is needed since toRoute() is an inline function that tries to read from a Bundle.
-        // We will just change EpisodeDetailViewModel to optionally take the ID directly for testing, or we just use Robolectric.
-        // Actually, let's just make EpisodeDetailViewModelTest use Robolectric.
         val viewModel = EpisodeDetailViewModel(repository, enqueueEpisodeUseCase, SavedStateHandle(mapOf("episodeId" to "ep1")), mainDispatcherRule.testDispatcher)
 
         val job = backgroundScope.launch { viewModel.uiState.collect {} }

@@ -1,6 +1,7 @@
 package com.yuval.podcasts.work
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import androidx.core.net.toUri
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
@@ -18,6 +19,7 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 @HiltWorker
@@ -26,6 +28,7 @@ class OpmlImportWorker @AssistedInject constructor(
     @Assisted workerParams: WorkerParameters,
     private val opmlManager: OpmlManager,
     private val repository: PodcastRepository,
+    private val downloadCoordinator: DownloadCoordinator,
     private val logManager: LogManager,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) : CoroutineWorker(appContext, workerParams) {
@@ -51,18 +54,21 @@ class OpmlImportWorker @AssistedInject constructor(
                 workerTag = "OpmlImportWorker",
                 logManager = logManager,
                 setForegroundFn = { setForeground(it) },
+                notifyProgressFn = ::notifyProgress,
                 setProgressFn = { setProgress(it) }
             )
             progressReporter.setProgress(workDataOf(Constants.WORK_KEY_PROGRESS to 0, Constants.WORK_KEY_TOTAL to total))
             progressReporter.setInitialForeground { createForegroundInfo(0, total) }
 
-            repository.refreshPodcasts(urls) { current, totalCount ->
-                progressReporter.reportCountProgress(
-                    current = current,
-                    total = totalCount,
-                    throttleMs = Constants.OPML_IMPORT_PROGRESS_NOTIFICATION_THROTTLE_MS,
-                    createForegroundInfo = ::createForegroundInfo
-                )
+            downloadCoordinator.withDownloadsPaused {
+                repository.refreshPodcasts(urls) { current, totalCount ->
+                    progressReporter.reportCountProgress(
+                        current = current,
+                        total = totalCount,
+                        throttleMs = Constants.OPML_IMPORT_PROGRESS_NOTIFICATION_THROTTLE_MS,
+                        createForegroundInfo = ::createForegroundInfo
+                    )
+                }
             }
 
             logManager.i("OpmlImportWorker", "OPML import completed: $total podcasts processed")
@@ -72,7 +78,21 @@ class OpmlImportWorker @AssistedInject constructor(
         } catch (e: Exception) {
             logManager.e("OpmlImportWorker", "Import failed", mapOf("error" to e.message.toString()))
             Result.failure()
+        } finally {
+            withContext(NonCancellable) {
+                try {
+                    repository.requeueMissingDownloads()
+                } catch (e: Exception) {
+                    logManager.w("OpmlImportWorker", "Failed to resume deferred downloads after import", mapOf("error" to e.message.toString()))
+                }
+            }
         }
+    }
+
+    @VisibleForTesting
+    internal fun notifyProgress(foregroundInfo: ForegroundInfo) {
+        if (isStopped) return
+        WorkerNotificationHelper.notify(appContext, foregroundInfo)
     }
 
     private fun createForegroundInfo(progress: Int, total: Int): ForegroundInfo {

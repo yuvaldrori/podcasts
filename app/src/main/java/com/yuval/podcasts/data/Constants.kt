@@ -76,7 +76,7 @@ object Constants {
     const val WORK_NAME_SYNC_ALL = "sync_all_podcasts"
     const val WORK_NAME_HARD_REFRESH_ALL = "hard_refresh_all_podcasts"
     const val WORK_NAME_OPML_IMPORT = "opml_import"
-    const val WORK_TAG_DOWNLOAD_PREFIX = "download_"
+    const val WORK_NAME_DOWNLOAD_QUEUE = "download_queue"
     
     // WorkManager Keys
     const val WORK_KEY_PROGRESS = "PROGRESS"
@@ -86,7 +86,6 @@ object Constants {
     const val SYNC_PROGRESS_NOTIFICATION_THROTTLE_MS = 1000L
     const val OPML_IMPORT_PROGRESS_NOTIFICATION_THROTTLE_MS = 1000L
     const val DOWNLOAD_PROGRESS_UI_THROTTLE_MS = 100L
-    const val DOWNLOAD_PROGRESS_WORKER_THROTTLE_MS = 1000L
     const val DOWNLOAD_PROGRESS_NOTIFICATION_THROTTLE_MS = 1000L
     const val WORKER_NOTIFICATION_GLOBAL_MIN_INTERVAL_MS = 1000L
     const val DOWNLOAD_PROGRESS_NOTIFICATION_INCREMENT_PERCENT = 5

@@ -7,6 +7,8 @@ import androidx.work.workDataOf
 import com.yuval.podcasts.data.Constants
 import com.yuval.podcasts.utils.LogManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicLong
@@ -20,7 +22,8 @@ internal class WorkerProgressReporter(
     private val workerTag: String,
     private val logManager: LogManager,
     private val setForegroundFn: suspend (ForegroundInfo) -> Unit,
-    private val setProgressFn: suspend (Data) -> Unit,
+    private val notifyProgressFn: (ForegroundInfo) -> Unit,
+    private val setProgressFn: suspend (Data) -> Unit = {},
     private val clockMs: () -> Long = ::monotonicClockMs
 ) {
     private val mutex = Mutex()
@@ -30,8 +33,8 @@ internal class WorkerProgressReporter(
 
     suspend fun setInitialForeground(createInfo: () -> ForegroundInfo) {
         mutex.withLock {
-            val now = clockMs()
             if (trySetForegroundLocked(createInfo, "Failed to set initial foreground status")) {
+                val now = clockMs()
                 lastForegroundUpdateMs = now
                 recordNotificationPosted(now)
             }
@@ -49,22 +52,29 @@ internal class WorkerProgressReporter(
     }
 
     /**
-     * Posts a foreground notification update if foreground execution is permitted and the
-     * shared cross-worker notification rate-limit slot is available. Returns true if posted.
+     * Posts a progress notification update via [notifyProgressFn] if notifications are allowed and
+     * the shared cross-worker notification rate-limit slot is available. Returns true if posted.
      */
-    suspend fun setForegroundIfAllowed(createInfo: () -> ForegroundInfo): Boolean {
+    suspend fun updateNotificationIfAllowed(createInfo: () -> ForegroundInfo): Boolean {
         if (!isForegroundAllowed) return false
         val prevGlobal = lastGlobalNotificationMs.get()
         if (prevGlobal != UNSET_TIME_MS && clockMs() - prevGlobal < Constants.WORKER_NOTIFICATION_GLOBAL_MIN_INTERVAL_MS) {
             return false
         }
         return mutex.withLock {
+            currentCoroutineContext().ensureActive()
             if (!isForegroundAllowed) return@withLock false
             val now = clockMs()
-            if (!tryAcquireNotificationSlot(now)) return@withLock false
-            val posted = trySetForegroundLocked(createInfo, "Failed to set foreground status progress")
-            if (posted) {
-                lastForegroundUpdateMs = now
+            val prevSlot = tryAcquireSlotReturningPrevious(now) ?: return@withLock false
+            var posted = false
+            try {
+                posted = tryNotifyProgressLocked(createInfo, "Failed to update notification progress")
+            } finally {
+                if (posted) {
+                    lastForegroundUpdateMs = now
+                } else {
+                    lastGlobalNotificationMs.compareAndSet(now, prevSlot)
+                }
             }
             posted
         }
@@ -77,19 +87,27 @@ internal class WorkerProgressReporter(
         createForegroundInfo: (Int, Int) -> ForegroundInfo
     ) {
         mutex.withLock {
+            currentCoroutineContext().ensureActive()
             setProgress(workDataOf(Constants.WORK_KEY_PROGRESS to current, Constants.WORK_KEY_TOTAL to total))
+            currentCoroutineContext().ensureActive()
             val now = clockMs()
             val workerReady = lastForegroundUpdateMs == UNSET_TIME_MS || now - lastForegroundUpdateMs >= throttleMs
-            if (isForegroundAllowed &&
-                workerReady &&
-                tryAcquireNotificationSlot(now)
-            ) {
-                if (trySetForegroundLocked(
-                        { createForegroundInfo(current, total) },
-                        "Failed to set foreground status progress"
-                    )
-                ) {
-                    lastForegroundUpdateMs = now
+            if (isForegroundAllowed && workerReady) {
+                val prevSlot = tryAcquireSlotReturningPrevious(now)
+                if (prevSlot != null) {
+                    var posted = false
+                    try {
+                        posted = tryNotifyProgressLocked(
+                            { createForegroundInfo(current, total) },
+                            "Failed to update notification progress"
+                        )
+                    } finally {
+                        if (posted) {
+                            lastForegroundUpdateMs = now
+                        } else {
+                            lastGlobalNotificationMs.compareAndSet(now, prevSlot)
+                        }
+                    }
                 }
             }
         }
@@ -98,6 +116,19 @@ internal class WorkerProgressReporter(
     private suspend fun trySetForegroundLocked(createInfo: () -> ForegroundInfo, errorMessage: String): Boolean {
         return try {
             setForegroundFn(createInfo())
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            isForegroundAllowed = false
+            logManager.w(workerTag, errorMessage, mapOf("error" to e.message.toString()))
+            false
+        }
+    }
+
+    private fun tryNotifyProgressLocked(createInfo: () -> ForegroundInfo, errorMessage: String): Boolean {
+        return try {
+            notifyProgressFn(createInfo())
             true
         } catch (e: CancellationException) {
             throw e
@@ -118,11 +149,16 @@ internal class WorkerProgressReporter(
         internal fun tryAcquireNotificationSlot(
             nowMs: Long,
             minIntervalMs: Long = Constants.WORKER_NOTIFICATION_GLOBAL_MIN_INTERVAL_MS
-        ): Boolean {
+        ): Boolean = tryAcquireSlotReturningPrevious(nowMs, minIntervalMs) != null
+
+        private fun tryAcquireSlotReturningPrevious(
+            nowMs: Long,
+            minIntervalMs: Long = Constants.WORKER_NOTIFICATION_GLOBAL_MIN_INTERVAL_MS
+        ): Long? {
             while (true) {
                 val prev = lastGlobalNotificationMs.get()
-                if (prev != UNSET_TIME_MS && nowMs - prev < minIntervalMs) return false
-                if (lastGlobalNotificationMs.compareAndSet(prev, nowMs)) return true
+                if (prev != UNSET_TIME_MS && nowMs - prev < minIntervalMs) return null
+                if (lastGlobalNotificationMs.compareAndSet(prev, nowMs)) return prev
             }
         }
 

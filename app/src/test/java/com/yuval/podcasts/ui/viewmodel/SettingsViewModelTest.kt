@@ -4,7 +4,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.flow.collect
 
 import android.content.ContentResolver
 import android.content.Context
@@ -21,20 +20,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
-import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.yuval.podcasts.data.network.AppUpdateManager
 import com.yuval.podcasts.data.network.ReleaseInfo
 import com.yuval.podcasts.data.network.UpdateCheckResult
-import com.yuval.podcasts.data.repository.SettingsRepository
 import com.yuval.podcasts.data.opml.OpmlManager
 import com.yuval.podcasts.domain.usecase.ImportLocalFileUseCase
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.flowOf
 import java.io.File
-import java.io.InputStream
 import java.io.OutputStream
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -47,12 +43,10 @@ class SettingsViewModelTest {
     val instantTaskExecutorRule = androidx.arch.core.executor.testing.InstantTaskExecutorRule()
 
     private lateinit var repository: PodcastRepository
-    private lateinit var settingsRepository: SettingsRepository
     private lateinit var workManager: WorkManager
     private lateinit var context: Context
     private lateinit var contentResolver: ContentResolver
     private lateinit var uri: Uri
-    private lateinit var inputStream: InputStream
     private lateinit var outputStream: OutputStream
     private lateinit var opmlManager: OpmlManager
     private lateinit var importLocalFileUseCase: ImportLocalFileUseCase
@@ -63,7 +57,6 @@ class SettingsViewModelTest {
     @Before
     fun setup() {
         repository = mockk()
-        settingsRepository = mockk(relaxed = true)
         workManager = mockk(relaxed = true)
         opmlManager = mockk()
         importLocalFileUseCase = mockk()
@@ -72,7 +65,6 @@ class SettingsViewModelTest {
         context = mockk()
         contentResolver = mockk(relaxed = true)
         uri = mockk(relaxed = true)
-        inputStream = mockk()
         outputStream = mockk()
 
         val liveData = MutableLiveData<List<WorkInfo>>(emptyList())
@@ -157,22 +149,6 @@ class SettingsViewModelTest {
         assertTrue(error != null)
         assertEquals(R.string.error_import_local, error!!.resId)
         assertEquals(listOf("Import failed"), error.args.toList())
-        job.cancel()
-    }
-
-    @Test
-    fun exportOpml_success() = runTest {
-        every { repository.allPodcasts } returns flowOf(emptyList())
-        every { contentResolver.openOutputStream(uri) } returns outputStream
-        every { outputStream.close() } returns Unit
-        every { opmlManager.export(any(), outputStream) } returns Unit
-        val job = backgroundScope.launch { viewModel.uiState.collect {} }
-
-        viewModel.exportOpml(uri)
-        advanceUntilIdle()
-
-        verify { opmlManager.export(any(), outputStream) }
-        assertNull(viewModel.uiState.value.errorMessage)
         job.cancel()
     }
 

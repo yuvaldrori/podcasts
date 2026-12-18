@@ -76,6 +76,7 @@ class AddToQueueIntegrationTest {
             chapterDao = database.chapterDao(),
             workManager = WorkManager.getInstance(context),
             downloadProgressTracker = DownloadProgressTracker(),
+            downloadCoordinator = com.yuval.podcasts.work.DownloadCoordinator(),
             ioDispatcher = Dispatchers.IO,
             logManager = LogManager(context)
         )

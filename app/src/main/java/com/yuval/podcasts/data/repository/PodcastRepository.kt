@@ -18,7 +18,9 @@ import com.yuval.podcasts.data.network.PodcastApi
 import com.yuval.podcasts.data.network.RssFetchResult
 import com.yuval.podcasts.data.network.RssParser
 import com.yuval.podcasts.di.IoDispatcher
-import com.yuval.podcasts.work.enqueueEpisodeDownloadIfNeeded
+import com.yuval.podcasts.work.DownloadCoordinator
+import com.yuval.podcasts.work.enqueueDownloadQueue
+import com.yuval.podcasts.work.needsDownload
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.async
@@ -78,6 +80,7 @@ class DefaultPodcastRepository @Inject constructor(
     private val chapterDao: ChapterDao,
     private val workManager: WorkManager,
     downloadProgressTracker: DownloadProgressTracker,
+    private val downloadCoordinator: DownloadCoordinator,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     private val logManager: LogManager
 ) : PodcastRepository {
@@ -161,19 +164,19 @@ class DefaultPodcastRepository @Inject constructor(
     }
 
     override suspend fun removeFromQueue(episodeId: String): Unit = withContext(ioDispatcher) {
-        val episode = episodeDao.getEpisodeById(episodeId)
-
-        // Drop from the queue and reset download status atomically, so we never end up in an
-        // inconsistent state (still queued but NOT_DOWNLOADED, or vice-versa) on a crash.
+        var localFilePath: String? = null
+        // Read localFilePath, drop from the queue, and reset download status atomically so we
+        // never miss a concurrently completed download's file path or leave partial DB state.
         database.withTransaction {
+            localFilePath = episodeDao.getEpisodeById(episodeId)?.localFilePath
             queueDao.removeFromQueue(episodeId)
             episodeDao.updateDownloadStatus(episodeId, DownloadStatus.NOT_DOWNLOADED.value, null)
         }
 
-        workManager.cancelUniqueWork("${Constants.WORK_TAG_DOWNLOAD_PREFIX}$episodeId")
+        downloadCoordinator.cancelEpisode(episodeId)
 
         // Blocking file I/O runs on ioDispatcher (this whole function), not the caller's thread.
-        episode?.localFilePath?.let { deleteLocalFile(episodeId, it) }
+        localFilePath?.let { deleteLocalFile(episodeId, it) }
     }
 
     override suspend fun reorderQueue(newOrderIds: List<String>): Unit = withContext(ioDispatcher) {
@@ -200,8 +203,10 @@ class DefaultPodcastRepository @Inject constructor(
         val episodes = episodeDao.getEpisodesForPodcastSync(feedUrl)
         val episodeIds = episodes.map { it.id }
 
-        // 1. Bulk remove from queue
+        // 1. Bulk remove from queue before cancelling active downloads so a draining
+        // DownloadWorker cannot re-pick an unsubscribed episode in between.
         queueDao.removeFromQueueBulk(episodeIds)
+        episodeIds.forEach { downloadCoordinator.cancelEpisode(it) }
 
         // 2. Delete local files in parallel
         coroutineScope {
@@ -221,8 +226,8 @@ class DefaultPodcastRepository @Inject constructor(
 
     override suspend fun requeueMissingDownloads(): Unit = withContext(ioDispatcher) {
         val queuedEpisodes = queueDao.getQueueEpisodesSync()
-        queuedEpisodes.forEach { episode ->
-            workManager.enqueueEpisodeDownloadIfNeeded(episode, isExpedited = false)
+        if (queuedEpisodes.any { it.needsDownload() }) {
+            workManager.enqueueDownloadQueue(downloadCoordinator, isExpedited = false)
         }
     }
 

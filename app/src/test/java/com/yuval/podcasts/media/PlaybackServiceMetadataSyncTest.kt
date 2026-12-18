@@ -2,7 +2,6 @@ package com.yuval.podcasts.media
 
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
-import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.core.app.ApplicationProvider
 import com.yuval.podcasts.data.db.entity.Episode

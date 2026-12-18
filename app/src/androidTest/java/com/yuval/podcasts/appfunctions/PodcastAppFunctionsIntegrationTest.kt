@@ -16,10 +16,7 @@ import com.yuval.podcasts.data.repository.DownloadProgressTracker
 import com.yuval.podcasts.domain.usecase.RefreshAllPodcastsSyncUseCase
 import com.yuval.podcasts.domain.usecase.ReorderSubscriptionInQueueUseCase
 import com.yuval.podcasts.utils.LogManager
-import dagger.hilt.EntryPoint
-import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
-import dagger.hilt.components.SingletonComponent
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -36,12 +33,6 @@ import java.io.ByteArrayOutputStream
 @RunWith(AndroidJUnit4::class)
 class PodcastAppFunctionsIntegrationTest {
 
-    @EntryPoint
-    @InstallIn(SingletonComponent::class)
-    interface AppFunctionsEntryPoint {
-        fun podcastAppFunctions(): PodcastAppFunctions
-    }
-
     private lateinit var app: PodcastApplication
     private lateinit var database: AppDatabase
     private lateinit var logManager: LogManager
@@ -51,7 +42,7 @@ class PodcastAppFunctionsIntegrationTest {
     fun setup() {
         app = ApplicationProvider.getApplicationContext()
         // Verify real Hilt graph provides PodcastAppFunctions without eager Application injection
-        val entryPoint = EntryPointAccessors.fromApplication(app, AppFunctionsEntryPoint::class.java)
+        val entryPoint = EntryPointAccessors.fromApplication(app, PodcastAppFunctionsEntryPoint::class.java)
         assertNotNull("PodcastAppFunctions should be provided by Hilt", entryPoint.podcastAppFunctions())
 
         val context: Context = app
@@ -69,6 +60,7 @@ class PodcastAppFunctionsIntegrationTest {
             chapterDao = database.chapterDao(),
             workManager = mockk(relaxed = true),
             downloadProgressTracker = DownloadProgressTracker(),
+            downloadCoordinator = com.yuval.podcasts.work.DownloadCoordinator(),
             ioDispatcher = Dispatchers.IO,
             logManager = logManager
         )
@@ -83,7 +75,9 @@ class PodcastAppFunctionsIntegrationTest {
 
     @After
     fun teardown() {
-        database.close()
+        if (::database.isInitialized) {
+            database.close()
+        }
     }
 
     @Test
@@ -107,7 +101,7 @@ class PodcastAppFunctionsIntegrationTest {
     @Test
     fun testRefreshNewEpisodes_withEmptyDatabase_returnsZeroCount() = runBlocking {
         val result = appFunctions.refreshNewEpisodes()
-        assertEquals("Refreshed feeds. 0 new episodes found.", result)
+        assertEquals("No new episodes found", result)
     }
 
     @Test
@@ -131,7 +125,7 @@ class PodcastAppFunctionsIntegrationTest {
 
         val result = appFunctions.moveSubscriptionToBottom("Tech")
 
-        assertEquals("Moved episodes of 'Tech Daily' to the bottom of the queue", result)
+        assertEquals("Moved episodes to the bottom of the queue", result)
         val reorderedIds = database.queueDao().getQueueEpisodesSync().map { it.id }
         assertEquals(listOf("ep2", "ep1_old", "ep1_new"), reorderedIds)
     }

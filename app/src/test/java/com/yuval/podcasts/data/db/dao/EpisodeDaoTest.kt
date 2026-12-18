@@ -7,6 +7,7 @@ import com.yuval.podcasts.data.db.AppDatabase
 import com.yuval.podcasts.data.db.entity.DownloadStatus
 import com.yuval.podcasts.data.db.entity.Episode
 import com.yuval.podcasts.data.db.entity.Podcast
+import com.yuval.podcasts.data.db.entity.QueueState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -25,6 +26,7 @@ class EpisodeDaoTest {
     private lateinit var database: AppDatabase
     private lateinit var episodeDao: EpisodeDao
     private lateinit var podcastDao: PodcastDao
+    private lateinit var queueDao: QueueDao
 
     @Before
     fun setup() {
@@ -34,6 +36,7 @@ class EpisodeDaoTest {
             .build()
         episodeDao = database.episodeDao()
         podcastDao = database.podcastDao()
+        queueDao = database.queueDao()
     }
 
     @After
@@ -220,11 +223,14 @@ class EpisodeDaoTest {
         
         episodeDao.insertEpisodes(listOf(episodeDownloading, episodeNotDownloaded))
 
-        // 3. Call updateDownloadStatusAfterSuccess for ep1 (which is DOWNLOADING). Should update successfully.
-        episodeDao.updateDownloadStatusAfterSuccess("ep1", DownloadStatus.DOWNLOADED.value, "/path/to/ep1")
-        
-        // 4. Call updateDownloadStatusAfterSuccess for ep2 (which is NOT_DOWNLOADED). Should NOT update because its current status is NOT DOWNLOADING.
-        episodeDao.updateDownloadStatusAfterSuccess("ep2", DownloadStatus.DOWNLOADED.value, "/path/to/ep2")
+        // 3. Call updateDownloadStatusAfterSuccess for ep1 (which is DOWNLOADING). Should update 1 row.
+        val updated1 = episodeDao.updateDownloadStatusAfterSuccess("ep1", DownloadStatus.DOWNLOADED.value, "/path/to/ep1")
+
+        // 4. Call updateDownloadStatusAfterSuccess for ep2 (which is NOT_DOWNLOADED). Should update 0 rows.
+        val updated2 = episodeDao.updateDownloadStatusAfterSuccess("ep2", DownloadStatus.DOWNLOADED.value, "/path/to/ep2")
+
+        assertEquals(1, updated1)
+        assertEquals(0, updated2)
 
         val fetchedEp1 = episodeDao.getEpisodeById("ep1")
         val fetchedEp2 = episodeDao.getEpisodeById("ep2")
@@ -302,5 +308,28 @@ class EpisodeDaoTest {
         assertEquals("Updated Title 2", fetched2?.title)
         assertEquals(true, fetched2?.isPlayed)
         assertEquals(222L, fetched2?.completedAt)
+    }
+
+    @Test
+    fun markDownloadingIfQueued_updatesOnlyQueuedEpisodes() = runBlocking {
+        val podcast = Podcast("url1", "P1", "D1", "I1", "W1")
+        podcastDao.insertPodcast(podcast)
+
+        val queuedEp = Episode("ep1", "url1", "E1", "D", "A", null, null, 1000L, 0L, DownloadStatus.NOT_DOWNLOADED.value, "/stale/path.mp3", false, 0L, null)
+        val unqueuedEp = Episode("ep2", "url1", "E2", "D", "A", null, null, 2000L, 0L, DownloadStatus.NOT_DOWNLOADED.value, "/keep/path.mp3", false, 0L, null)
+        episodeDao.insertEpisodes(listOf(queuedEp, unqueuedEp))
+        queueDao.updateQueue(listOf(QueueState("ep1", 0)))
+
+        val updatedQueued = episodeDao.markDownloadingIfQueued("ep1")
+        val updatedUnqueued = episodeDao.markDownloadingIfQueued("ep2")
+
+        assertEquals(1, updatedQueued)
+        assertEquals(0, updatedUnqueued)
+        val fetchedQueued = episodeDao.getEpisodeById("ep1")
+        val fetchedUnqueued = episodeDao.getEpisodeById("ep2")
+        assertEquals(DownloadStatus.DOWNLOADING.value, fetchedQueued?.downloadStatus)
+        assertEquals(null, fetchedQueued?.localFilePath)
+        assertEquals(DownloadStatus.NOT_DOWNLOADED.value, fetchedUnqueued?.downloadStatus)
+        assertEquals("/keep/path.mp3", fetchedUnqueued?.localFilePath)
     }
 }

@@ -73,6 +73,7 @@ class AddLocalFileIntegrationTest {
             chapterDao = database.chapterDao(),
             workManager = mockk(relaxed = true),
             downloadProgressTracker = DownloadProgressTracker(),
+            downloadCoordinator = com.yuval.podcasts.work.DownloadCoordinator(),
             ioDispatcher = Dispatchers.Unconfined,
             logManager = logManager
         )

@@ -8,14 +8,18 @@ import com.yuval.podcasts.data.db.entity.DownloadStatus
 import com.yuval.podcasts.data.db.entity.Episode
 import com.yuval.podcasts.data.repository.PodcastRepository
 import com.yuval.podcasts.media.PlayerManager
+import com.yuval.podcasts.work.DownloadCoordinator
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -24,6 +28,7 @@ class EnqueueEpisodeUseCaseTest {
     private lateinit var repository: PodcastRepository
     private lateinit var playerManager: PlayerManager
     private lateinit var workManager: WorkManager
+    private lateinit var downloadCoordinator: DownloadCoordinator
     private lateinit var isPlayingFlow: MutableStateFlow<Boolean>
     private lateinit var currentMediaIdFlow: MutableStateFlow<String?>
     private lateinit var enqueueEpisodeUseCase: EnqueueEpisodeUseCase
@@ -33,13 +38,14 @@ class EnqueueEpisodeUseCaseTest {
         repository = mockk(relaxed = true)
         playerManager = mockk(relaxed = true)
         workManager = mockk(relaxed = true)
+        downloadCoordinator = DownloadCoordinator()
         isPlayingFlow = MutableStateFlow(false)
         currentMediaIdFlow = MutableStateFlow(null)
 
         every { playerManager.isPlaying } returns isPlayingFlow
         every { playerManager.currentMediaId } returns currentMediaIdFlow
 
-        enqueueEpisodeUseCase = EnqueueEpisodeUseCase(repository, playerManager, workManager, UnconfinedTestDispatcher())
+        enqueueEpisodeUseCase = EnqueueEpisodeUseCase(repository, playerManager, workManager, downloadCoordinator, UnconfinedTestDispatcher())
     }
 
     @Test
@@ -51,7 +57,7 @@ class EnqueueEpisodeUseCaseTest {
         enqueueEpisodeUseCase(newEpisode)
 
         coVerify(exactly = 1) { repository.requeueEpisode(newEpisode, null) }
-        verifyDownloadEnqueued("newEp")
+        verifyDownloadEnqueued()
     }
 
     @Test
@@ -63,7 +69,7 @@ class EnqueueEpisodeUseCaseTest {
         enqueueEpisodeUseCase(newEpisode)
 
         coVerify(exactly = 1) { repository.requeueEpisode(newEpisode, "playingEp") }
-        verifyDownloadEnqueued("newEp")
+        verifyDownloadEnqueued()
     }
 
     @Test
@@ -75,7 +81,7 @@ class EnqueueEpisodeUseCaseTest {
         enqueueEpisodeUseCase(newEpisode)
 
         coVerify(exactly = 1) { repository.requeueEpisode(newEpisode, null) }
-        verifyDownloadEnqueued("newEp")
+        verifyDownloadEnqueued()
     }
 
     @Test
@@ -128,7 +134,7 @@ class EnqueueEpisodeUseCaseTest {
         enqueueEpisodeUseCase(missingFileEpisode)
 
         coVerify(exactly = 1) { repository.requeueEpisode(missingFileEpisode, null) }
-        verifyDownloadEnqueued("missingEp")
+        verifyDownloadEnqueued()
     }
 
     @Test
@@ -142,7 +148,7 @@ class EnqueueEpisodeUseCaseTest {
         enqueueEpisodeUseCase(nullPathEpisode)
 
         coVerify(exactly = 1) { repository.requeueEpisode(nullPathEpisode, null) }
-        verifyDownloadEnqueued("nullPathEp")
+        verifyDownloadEnqueued()
     }
 
     @Test
@@ -158,7 +164,7 @@ class EnqueueEpisodeUseCaseTest {
             enqueueEpisodeUseCase(notDownloadedEpisode)
 
             coVerify(exactly = 1) { repository.requeueEpisode(notDownloadedEpisode, null) }
-            verifyDownloadEnqueued("partialEp")
+            verifyDownloadEnqueued()
         } finally {
             tempFile.delete()
         }
@@ -186,20 +192,62 @@ class EnqueueEpisodeUseCaseTest {
         lastPlayedPosition = 0L
     )
 
-    private fun verifyDownloadEnqueued(episodeId: String) {
-        verify(exactly = 1) {
+    @Test
+    fun `invoke defers download work while OPML import is paused`() = runTest {
+        val newEpisode = testEpisode("pausedEp")
+
+        downloadCoordinator.withDownloadsPaused {
+            enqueueEpisodeUseCase(newEpisode)
+        }
+
+        coVerify(exactly = 1) { repository.requeueEpisode(newEpisode, null) }
+        verifyNoDownloadEnqueued()
+    }
+
+    @Test
+    fun `invoke uses APPEND_OR_REPLACE once after worker exits drain loop then KEEP for subsequent enqueues`() = runTest {
+        downloadCoordinator.enterDrain()
+        downloadCoordinator.exitDrain()
+
+        val ep1 = testEpisode("afterExit1")
+        val ep2 = testEpisode("afterExit2")
+
+        enqueueEpisodeUseCase(ep1)
+        enqueueEpisodeUseCase(ep2)
+
+        val policies = mutableListOf<ExistingWorkPolicy>()
+        verify(exactly = 2) {
             workManager.enqueueUniqueWork(
-                "${Constants.WORK_TAG_DOWNLOAD_PREFIX}$episodeId",
-                ExistingWorkPolicy.KEEP,
+                Constants.WORK_NAME_DOWNLOAD_QUEUE,
+                capture(policies),
                 any<OneTimeWorkRequest>()
             )
         }
+        assertTrue("First enqueue after worker exit must use APPEND_OR_REPLACE", policies[0] == ExistingWorkPolicy.APPEND_OR_REPLACE)
+        assertTrue("Second enqueue before follow-up starts must coalesce with KEEP", policies[1] == ExistingWorkPolicy.KEEP)
+    }
+
+    private fun verifyDownloadEnqueued() {
+        val requestSlot = slot<OneTimeWorkRequest>()
+        verify(exactly = 1) {
+            workManager.enqueueUniqueWork(
+                Constants.WORK_NAME_DOWNLOAD_QUEUE,
+                ExistingWorkPolicy.KEEP,
+                capture(requestSlot)
+            )
+        }
+        assertTrue("User-initiated download must be expedited", requestSlot.captured.workSpec.expedited)
+        assertTrue("Drain flag must be set when enqueueing", downloadCoordinator.consumeDrainRequest())
     }
 
     private fun verifyNoDownloadEnqueued() {
         verify(exactly = 0) {
             workManager.enqueueUniqueWork(any<String>(), any<ExistingWorkPolicy>(), any<OneTimeWorkRequest>())
         }
+        assertFalse(
+            "Drain flag must not be set when download is skipped or deferred",
+            downloadCoordinator.consumeDrainRequest()
+        )
     }
 }
 

@@ -4,7 +4,6 @@ import androidx.lifecycle.SavedStateHandle
 import com.yuval.podcasts.data.db.entity.Episode
 import com.yuval.podcasts.data.repository.PodcastRepository
 import com.yuval.podcasts.domain.usecase.EnqueueEpisodeUseCase
-import com.yuval.podcasts.ui.navigation.PodcastDetailScreenRoute
 import com.yuval.podcasts.utils.MainDispatcherRule
 import io.mockk.coVerify
 import io.mockk.every
@@ -30,7 +29,6 @@ class PodcastDetailViewModelTest {
     @Test
     fun episodes_emitsEpisodesForFeedUrl() = runTest {
         val feedUrl = "http://example.com/feed.xml"
-        val route = PodcastDetailScreenRoute(feedUrl = feedUrl)
         val savedStateHandle = SavedStateHandle(mapOf("feedUrl" to feedUrl))
 
         val repository = mockk<PodcastRepository>(relaxed = true)

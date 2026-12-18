@@ -45,6 +45,12 @@ object WorkerNotificationHelper {
         return ForegroundInfo(notificationId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
     }
 
+    /** Updates an existing worker notification directly via [NotificationManager.notify]. */
+    fun notify(context: Context, foregroundInfo: ForegroundInfo) {
+        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        notificationManager.notify(foregroundInfo.notificationId, foregroundInfo.notification)
+    }
+
     @VisibleForTesting
     internal fun resetCreatedChannels() {
         createdChannels.clear()

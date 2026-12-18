@@ -63,7 +63,7 @@ class MediaItemMapperTest {
     }
 
     @Test
-    fun testFromEpisodeNoLocalFile() {
+    fun testFromEpisodeNoLocalFileAndDefaultMetadataFallbacks() {
         val episode = Episode(
             id = "test-id",
             podcastFeedUrl = "https://feed.url",
@@ -83,6 +83,9 @@ class MediaItemMapperTest {
         assertEquals("test-id", mediaItem?.mediaId)
         assertEquals("https://audio.url", mediaItem?.requestMetadata?.mediaUri?.toString() ?: mediaItem?.localConfiguration?.uri?.toString())
         assertEquals(null, mediaItem?.mediaMetadata?.artworkUri)
+        assertEquals("Test Episode", mediaItem?.mediaMetadata?.title)
+        assertEquals("https://feed.url", mediaItem?.mediaMetadata?.artist)
+        assertEquals(null, mediaItem?.mediaMetadata?.albumTitle)
     }
 
     @Test
@@ -156,30 +159,6 @@ class MediaItemMapperTest {
         assertEquals("My Favorite Podcast", mediaItem?.mediaMetadata?.artist)
         assertEquals("My Favorite Podcast", mediaItem?.mediaMetadata?.albumTitle)
         assertEquals("https://podcast.image.url", mediaItem?.mediaMetadata?.artworkUri?.toString())
-    }
-
-    @Test
-    fun testFromEpisodeWithoutPodcastTitleFallsBackToFeedUrl() {
-        val episode = Episode(
-            id = "test-id",
-            podcastFeedUrl = "https://feed.url",
-            title = "Test Episode",
-            description = "Description",
-            audioUrl = "https://audio.url",
-            pubDate = 123456789L,
-            duration = 3600L,
-            imageUrl = null,
-            localFilePath = null,
-            downloadStatus = 0
-        )
-
-        val mediaItem = MediaItemMapper.fromEpisode(episode)
-        
-        assertNotNull(mediaItem)
-        assertEquals("test-id", mediaItem?.mediaId)
-        assertEquals("Test Episode", mediaItem?.mediaMetadata?.title)
-        assertEquals("https://feed.url", mediaItem?.mediaMetadata?.artist)
-        assertEquals(null, mediaItem?.mediaMetadata?.albumTitle)
     }
 
     @Test
