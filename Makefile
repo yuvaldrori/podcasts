@@ -74,22 +74,27 @@ ci-verify:
 check-updates:
 	./gradlew dependencyUpdates --no-configuration-cache --no-parallel
 
-AVD_NAME := medium_phone
+AVD_NAME ?= small_phone
+AVD_DEVICE ?= small_phone
+AVD_CORES ?= 2
+AVD_RAM ?= 4096
 SYS_IMG_37 := system-images;android-37.0;google_apis_ps16k;x86_64
 
 emulator:
 	@echo "Starting emulator ($(AVD_NAME))..."
 	@if ! android emulator list | grep -qx "$(AVD_NAME)"; then \
-		echo "no" | "$(AVDMANAGER)" create avd -n "$(AVD_NAME)" -k "$(SYS_IMG_37)" -d "pixel_5" --force; \
+		echo "no" | "$(AVDMANAGER)" create avd -n "$(AVD_NAME)" -k "$(SYS_IMG_37)" -d "$(AVD_DEVICE)" --force; \
 		if [ -d "$$HOME/.config/.android/avd/$(AVD_NAME).avd" ]; then \
 			mkdir -p "$$HOME/.android/avd"; \
 			rm -rf "$$HOME/.android/avd/$(AVD_NAME).avd" "$$HOME/.android/avd/$(AVD_NAME).ini"; \
 			ln -s "$$HOME/.config/.android/avd/$(AVD_NAME).avd" "$$HOME/.android/avd/$(AVD_NAME).avd"; \
 			ln -s "$$HOME/.config/.android/avd/$(AVD_NAME).ini" "$$HOME/.android/avd/$(AVD_NAME).ini"; \
 		fi; \
-	fi
-	@if [ -f "$$HOME/.android/avd/$(AVD_NAME).avd/config.ini" ]; then \
-		sed -i 's/^hw.cpu.ncore=.*/hw.cpu.ncore=4/; s/^hw.gpu.enabled=.*/hw.gpu.enabled=yes/; s/^hw.ramSize=.*/hw.ramSize=4096/' "$$HOME/.android/avd/$(AVD_NAME).avd/config.ini"; \
+		CFG="$$HOME/.android/avd/$(AVD_NAME).avd/config.ini"; \
+		if [ -f "$$CFG" ]; then \
+			sed -i '/^hw\.cpu\.ncore=/d; /^hw\.gpu\.enabled=/d; /^hw\.ramSize=/d; /^showDeviceFrame=/d' "$$CFG"; \
+			printf 'hw.cpu.ncore=%s\nhw.gpu.enabled=yes\nhw.ramSize=%s\nshowDeviceFrame=no\n' "$(AVD_CORES)" "$(AVD_RAM)" >> "$$CFG"; \
+		fi; \
 	fi
 	android emulator start "$(AVD_NAME)" || ps -ef | grep -q "[q]emu-system.*@$(AVD_NAME)"
 	@"$(ADB)" wait-for-device
