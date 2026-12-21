@@ -11,6 +11,7 @@ import androidx.work.testing.TestListenableWorkerBuilder
 import com.yuval.podcasts.data.Constants
 import com.yuval.podcasts.data.db.entity.Podcast
 import com.yuval.podcasts.data.repository.PodcastRepository
+import com.yuval.podcasts.data.repository.RefreshResult
 import com.yuval.podcasts.utils.LogManager
 import io.mockk.*
 import kotlinx.coroutines.flow.flowOf
@@ -114,5 +115,101 @@ class SyncWorkerTest {
         every { worker.isStopped } returns false
         worker.notifyProgress(foregroundInfo)
         assertEquals(1, shadowNotificationManager.allNotifications.size)
+    }
+
+    @Test
+    fun `doWork retries when all feeds fail instead of logging success`() = runBlocking {
+        val podcasts = listOf(
+            Podcast("url1", "T1", "D1", "I1", "W1"),
+            Podcast("url2", "T2", "D2", "I2", "W2")
+        )
+        every { repository.allPodcasts } returns flowOf(podcasts)
+        coEvery { repository.refreshPodcasts(any(), any(), any()) } returns RefreshResult(
+            newEpisodes = 0,
+            attemptedFeeds = 2,
+            failedFeeds = 2
+        )
+
+        val worker = TestListenableWorkerBuilder<SyncWorker>(context)
+            .setWorkerFactory(object : androidx.work.WorkerFactory() {
+                override fun createWorker(
+                    appContext: Context,
+                    workerClassName: String,
+                    workerParameters: androidx.work.WorkerParameters
+                ): ListenableWorker {
+                    return SyncWorker(appContext, workerParameters, repository, logManager)
+                }
+            })
+            .build()
+
+        val result = worker.doWork()
+
+        assertEquals(ListenableWorker.Result.retry(), result)
+        verify(exactly = 0) { logManager.i("SyncWorker", match { it.contains("completed successfully", ignoreCase = true) }, any()) }
+        verify(exactly = 1) { logManager.w("SyncWorker", match { it.contains("failed for all", ignoreCase = true) }, any()) }
+    }
+
+    @Test
+    fun `doWork returns failure when all feeds fail and retry attempts are exhausted`() = runBlocking {
+        val podcasts = listOf(
+            Podcast("url1", "T1", "D1", "I1", "W1"),
+            Podcast("url2", "T2", "D2", "I2", "W2")
+        )
+        every { repository.allPodcasts } returns flowOf(podcasts)
+        coEvery { repository.refreshPodcasts(any(), any(), any()) } returns RefreshResult(
+            newEpisodes = 0,
+            attemptedFeeds = 2,
+            failedFeeds = 2
+        )
+
+        val worker = TestListenableWorkerBuilder<SyncWorker>(context)
+            .setRunAttemptCount(Constants.SYNC_RETRY_COUNT)
+            .setWorkerFactory(object : androidx.work.WorkerFactory() {
+                override fun createWorker(
+                    appContext: Context,
+                    workerClassName: String,
+                    workerParameters: androidx.work.WorkerParameters
+                ): ListenableWorker {
+                    return SyncWorker(appContext, workerParameters, repository, logManager)
+                }
+            })
+            .build()
+
+        val result = worker.doWork()
+
+        assertEquals(ListenableWorker.Result.failure(), result)
+    }
+
+    @Test
+    fun `doWork succeeds when only some feeds fail`() = runBlocking {
+        val podcasts = listOf(
+            Podcast("url1", "T1", "D1", "I1", "W1"),
+            Podcast("url2", "T2", "D2", "I2", "W2"),
+            Podcast("url3", "T3", "D3", "I3", "W3")
+        )
+        every { repository.allPodcasts } returns flowOf(podcasts)
+        coEvery { repository.refreshPodcasts(any(), any(), any()) } returns RefreshResult(
+            newEpisodes = 1,
+            attemptedFeeds = 3,
+            failedFeeds = 1,
+            unchangedFeeds = 1
+        )
+
+        val worker = TestListenableWorkerBuilder<SyncWorker>(context)
+            .setWorkerFactory(object : androidx.work.WorkerFactory() {
+                override fun createWorker(
+                    appContext: Context,
+                    workerClassName: String,
+                    workerParameters: androidx.work.WorkerParameters
+                ): ListenableWorker {
+                    return SyncWorker(appContext, workerParameters, repository, logManager)
+                }
+            })
+            .build()
+
+        val result = worker.doWork()
+
+        assertEquals(ListenableWorker.Result.success(), result)
+        coVerify(exactly = 1) { repository.requeueMissingDownloads() }
     }
 }

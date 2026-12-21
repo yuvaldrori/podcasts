@@ -15,6 +15,6 @@ class RefreshAllPodcastsSyncUseCase @Inject constructor(
     suspend operator fun invoke(): Int {
         val podcasts = repository.allPodcasts.first().filter { it.feedUrl != Constants.LOCAL_PODCAST_FEED_URL }
         if (podcasts.isEmpty()) return 0
-        return repository.refreshPodcasts(podcasts.map { it.feedUrl }) { _, _ -> }
+        return repository.refreshPodcasts(podcasts.map { it.feedUrl }) { _, _ -> }.newEpisodes
     }
 }

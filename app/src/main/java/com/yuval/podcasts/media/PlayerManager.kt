@@ -120,11 +120,13 @@ class PlayerManager @Inject constructor(
         }
     }
 
-    private fun updatePlayingState(player: Player) {
-        val isPlaying = player.playWhenReady &&
+    private fun isEffectivelyPlaying(player: Player): Boolean =
+        player.playWhenReady &&
             player.playbackState != Player.STATE_ENDED &&
             player.playbackState != Player.STATE_IDLE
-        _isPlaying.update { isPlaying }
+
+    private fun updatePlayingState(player: Player) {
+        _isPlaying.update { isEffectivelyPlaying(player) }
     }
 
     private fun setupControllerListener() {
@@ -144,6 +146,10 @@ class PlayerManager @Inject constructor(
             override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
                 _playbackSpeed.update { playbackParameters.speed }
                 logManager.i("PlayerManager", "Playback speed changed to ${playbackParameters.speed}")
+            }
+
+            override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+                logManager.i("PlayerManager", "Playback suppression reason changed to $playbackSuppressionReason")
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -257,6 +263,9 @@ class PlayerManager @Inject constructor(
             val browser = awaitController()
             browser?.let {
                 logManager.i("PlayerManager", "Resuming playback")
+                if (it.playbackState == Player.STATE_IDLE) {
+                    it.prepare()
+                }
                 it.play()
             }
         }
@@ -276,11 +285,14 @@ class PlayerManager @Inject constructor(
         scope.launch {
             val browser = awaitController()
             browser?.let {
-                if (it.playWhenReady) {
+                if (isEffectivelyPlaying(it)) {
                     logManager.i("PlayerManager", "Pausing playback")
                     it.pause()
                 } else {
                     logManager.i("PlayerManager", "Resuming playback")
+                    if (it.playbackState == Player.STATE_IDLE) {
+                        it.prepare()
+                    }
                     it.play()
                 }
             }

@@ -367,5 +367,47 @@ class PlayerManagerTest {
         assertEquals(1.0f, playerManager.playbackSpeed.value)
         verify(exactly = 1) { mediaController.setPlaybackParameters(PlaybackParameters(1.0f)) }
     }
+
+    @Test
+    fun togglePlayPause_whenIdleWithPlayWhenReadyTrue_preparesAndPlays() {
+        every { mediaController.playWhenReady } returns true
+        every { mediaController.playbackState } returns Player.STATE_IDLE
+
+        playerManager.togglePlayPause()
+
+        verify(exactly = 1) { mediaController.prepare() }
+        verify(exactly = 1) { mediaController.play() }
+        verify(exactly = 0) { mediaController.pause() }
+    }
+
+    @Test
+    fun play_whenIdle_preparesBeforePlaying() {
+        every { mediaController.playbackState } returns Player.STATE_IDLE
+
+        playerManager.play()
+
+        verify(exactly = 1) { mediaController.prepare() }
+        verify(exactly = 1) { mediaController.play() }
+    }
+
+    @Test
+    fun onPlaybackSuppressionReasonChanged_logsSuppressionReason() {
+        val setupMethod = PlayerManager::class.java.getDeclaredMethod("setupControllerListener")
+        setupMethod.isAccessible = true
+        setupMethod.invoke(playerManager)
+
+        val listenerSlot = io.mockk.slot<Player.Listener>()
+        verify { mediaController.addListener(capture(listenerSlot)) }
+
+        val reason = Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
+        listenerSlot.captured.onPlaybackSuppressionReasonChanged(reason)
+
+        verify {
+            logManager.i(
+                "PlayerManager",
+                match { it.contains("suppression", ignoreCase = true) && it.contains(reason.toString()) }
+            )
+        }
+    }
 }
 

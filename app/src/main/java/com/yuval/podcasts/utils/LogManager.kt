@@ -2,6 +2,7 @@ package com.yuval.podcasts.utils
 
 import android.content.Context
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import com.yuval.podcasts.data.Constants
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -49,6 +50,9 @@ class LogManager @Inject constructor(
     private val bufferLimit = Constants.LOG_BUFFER_LIMIT
     private val flushIntervalMs = Constants.LOG_FLUSH_INTERVAL_MS
     private val wakeSignal = Channel<Unit>(capacity = Channel.CONFLATED)
+
+    @VisibleForTesting
+    internal var clock: () -> Instant = Instant::now
 
     init {
         setupCrashHandler()
@@ -101,16 +105,15 @@ class LogManager @Inject constructor(
             else -> Log.i(tag, message)
         }
 
-        val entry = createEntry(tag, message, level, metadata)
         synchronized(bufferLock) {
-            pendingEntries.add(entry)
+            pendingEntries.add(createEntry(tag, message, level, metadata))
         }
         wakeSignal.trySend(Unit)
     }
 
     private fun createEntry(tag: String, message: String, level: String, metadata: Map<String, String>?): LogEntry =
         LogEntry(
-            timestamp = dateFormat.format(Instant.now()),
+            timestamp = dateFormat.format(clock()),
             level = level,
             tag = tag,
             message = message,
@@ -148,9 +151,8 @@ class LogManager @Inject constructor(
 
     private fun logSync(tag: String, message: String, level: String, metadata: Map<String, String>?) {
         if (getLogLevelInt(level) < Constants.MIN_LOG_LEVEL) return
-        val entry = createEntry(tag, message, level, metadata)
         synchronized(bufferLock) {
-            pendingEntries.add(entry)
+            pendingEntries.add(createEntry(tag, message, level, metadata))
         }
         flushPending(rotate = false)
     }

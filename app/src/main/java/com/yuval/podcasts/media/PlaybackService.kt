@@ -356,7 +356,7 @@ class PlaybackService : MediaLibraryService() {
         )
     }
 
-    private fun observeQueue() {
+    internal fun observeQueue() {
         serviceScope.launch {
             var isInitialEmission = true
             queueDao.getQueueEpisodesWithPodcast().distinctUntilChanged().collect { queueWithPodcast ->
@@ -370,8 +370,7 @@ class PlaybackService : MediaLibraryService() {
                         if (resumption.mediaItems.isNotEmpty()) {
                             withContext(mainDispatcher) {
                                 if (currentPlayer.mediaItemCount == 0) {
-                                    currentPlayer.setMediaItems(resumption.mediaItems)
-                                    currentPlayer.seekTo(resumption.startIndex, resumption.startPositionMs)
+                                    currentPlayer.setMediaItems(resumption.mediaItems, resumption.startIndex, resumption.startPositionMs)
                                     currentPlayer.prepare()
                                 }
                             }

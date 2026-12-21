@@ -18,6 +18,7 @@ import com.google.common.util.concurrent.Futures
 import com.yuval.podcasts.data.Constants
 import com.yuval.podcasts.data.opml.OpmlManager
 import com.yuval.podcasts.data.repository.PodcastRepository
+import com.yuval.podcasts.data.repository.RefreshResult
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -107,7 +108,7 @@ class OpmlImportWorkerTest {
             val onProgress = arg<suspend (Int, Int) -> Unit>(2)
             onProgress(1, 2)
             onProgress(2, 2)
-            2
+            RefreshResult(newEpisodes = 2, attemptedFeeds = 2)
         }
         coEvery { repository.requeueMissingDownloads() } answers {
             pausedAtRequeue = downloadCoordinator.isPausedForImport

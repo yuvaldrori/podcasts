@@ -11,6 +11,7 @@ import com.yuval.podcasts.data.repository.SettingsRepository
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.guava.await
@@ -128,5 +129,35 @@ class PlaybackResumptionTest {
         assertTrue(result.mediaItems.isEmpty())
         assertEquals(0, result.startIndex)
         assertEquals(0L, result.startPositionMs)
+    }
+
+    @Test
+    fun observeQueue_initialEmission_setsMediaItemsWithStartIndexAndPositionAtomically() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        bindDispatchers(dispatcher, this)
+
+        val podcast = Podcast("feed-url", "Show Name", "Desc", "https://art.test/show.png", "https://web.test")
+        val ep1 = Episode("ep1", "feed-url", "Ep 1", "D1", "https://cdn.test/1.mp3", null, null, 1000L, 600L, 0, null, false, 5000L, null)
+        val ep2 = Episode("ep2", "feed-url", "Ep 2", "D2", "https://cdn.test/2.mp3", null, null, 2000L, 900L, 0, null, false, 42000L, null)
+
+        every { queueDao.getQueueEpisodesWithPodcast() } returns flowOf(
+            listOf(EpisodeWithPodcast(ep1, podcast), EpisodeWithPodcast(ep2, podcast))
+        )
+        coEvery { settingsRepository.getLastPlayedEpisodeId() } returns "ep2"
+        every { service.exoPlayer.mediaItemCount } returns 0
+
+        service.observeQueue()
+        testScheduler.advanceUntilIdle()
+
+        verify(exactly = 1) {
+            service.exoPlayer.setMediaItems(
+                match { it.size == 2 && it[0].mediaId == "ep1" && it[1].mediaId == "ep2" },
+                1,
+                42000L
+            )
+        }
+        verify(exactly = 1) { service.exoPlayer.prepare() }
+        verify(exactly = 0) { service.exoPlayer.setMediaItems(any()) }
+        verify(exactly = 0) { service.exoPlayer.seekTo(any<Int>(), any<Long>()) }
     }
 }

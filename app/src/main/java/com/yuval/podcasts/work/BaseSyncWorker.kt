@@ -21,7 +21,8 @@ abstract class BaseSyncWorker(
     protected val logManager: LogManager,
     protected val forceRefresh: Boolean,
     private val notificationId: Int,
-    private val workerTag: String
+    private val workerTag: String,
+    private val useForegroundService: Boolean = true
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
@@ -42,21 +43,46 @@ abstract class BaseSyncWorker(
                 notifyProgressFn = ::notifyProgress,
                 setProgressFn = { setProgress(it) }
             )
-            progressReporter.setInitialForeground { createForegroundInfo(0, total) }
+            if (useForegroundService) {
+                progressReporter.setInitialForeground { createForegroundInfo(0, total) }
+            }
             progressReporter.setProgress(workDataOf(Constants.WORK_KEY_PROGRESS to 0, Constants.WORK_KEY_TOTAL to total))
 
-            repository.refreshPodcasts(podcasts.map { it.feedUrl }, forceRefresh = forceRefresh) { current, totalCount ->
-                progressReporter.reportCountProgress(
-                    current = current,
-                    total = totalCount,
-                    throttleMs = Constants.SYNC_PROGRESS_NOTIFICATION_THROTTLE_MS,
-                    createForegroundInfo = ::createForegroundInfo
-                )
+            val refreshResult = repository.refreshPodcasts(podcasts.map { it.feedUrl }, forceRefresh = forceRefresh) { current, totalCount ->
+                if (useForegroundService) {
+                    progressReporter.reportCountProgress(
+                        current = current,
+                        total = totalCount,
+                        throttleMs = Constants.SYNC_PROGRESS_NOTIFICATION_THROTTLE_MS,
+                        createForegroundInfo = ::createForegroundInfo
+                    )
+                } else {
+                    progressReporter.setProgress(workDataOf(Constants.WORK_KEY_PROGRESS to current, Constants.WORK_KEY_TOTAL to totalCount))
+                }
+            }
+
+            if (refreshResult.attemptedFeeds > 0 && refreshResult.failedFeeds == refreshResult.attemptedFeeds) {
+                logManager.w(workerTag, "Sync failed for all ${refreshResult.attemptedFeeds} feeds")
+                return if (runAttemptCount < Constants.SYNC_RETRY_COUNT) {
+                    Result.retry()
+                } else {
+                    Result.failure()
+                }
             }
 
             repository.requeueMissingDownloads()
 
-            logManager.i(workerTag, "Sync completed successfully")
+            if (refreshResult.failedFeeds > 0) {
+                logManager.i(
+                    workerTag,
+                    "Sync completed with ${refreshResult.failedFeeds}/${refreshResult.attemptedFeeds} failed feeds (${refreshResult.unchangedFeeds} unchanged, ${refreshResult.newEpisodes} new episodes)"
+                )
+            } else {
+                logManager.i(
+                    workerTag,
+                    "Sync completed successfully (${refreshResult.attemptedFeeds} feeds, ${refreshResult.unchangedFeeds} unchanged, ${refreshResult.newEpisodes} new episodes)"
+                )
+            }
             Result.success()
         } catch (e: CancellationException) {
             throw e

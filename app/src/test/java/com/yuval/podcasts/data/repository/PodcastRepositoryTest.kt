@@ -425,8 +425,8 @@ class PodcastRepositoryTest {
         val existingPodcast = Podcast(feedUrl, "Title", "Desc", "Img", "Web", etag = "\"etag_123\"", lastModified = "lm_123")
         coEvery { podcastDao.getPodcast(feedUrl) } returns existingPodcast
 
-        coEvery { podcastApi.withRssStreamConditional<Int>(eq(feedUrl), eq("\"etag_123\""), eq("lm_123"), any()) } coAnswers {
-            val block = arg<suspend (com.yuval.podcasts.data.network.RssFetchResult) -> Int>(3)
+        coEvery { podcastApi.withRssStreamConditional<Any>(eq(feedUrl), eq("\"etag_123\""), eq("lm_123"), any()) } coAnswers {
+            val block = arg<suspend (com.yuval.podcasts.data.network.RssFetchResult) -> Any>(3)
             block(com.yuval.podcasts.data.network.RssFetchResult.NotModified)
         }
 
@@ -435,6 +435,23 @@ class PodcastRepositoryTest {
         assertEquals(0, count)
         coVerify(exactly = 0) { episodeDao.syncNetworkEpisodes(any()) }
         coVerify(exactly = 0) { chapterDao.updateChaptersBulk(any(), any()) }
+    }
+
+    @Test
+    fun fetchAndStorePodcast_when304NotModified_logsAtDebugNotInfo() = runBlocking {
+        val feedUrl = "http://example.com/feed"
+        val existingPodcast = Podcast(feedUrl, "Title", "Desc", "Img", "Web", etag = "\"etag_123\"", lastModified = "lm_123")
+        coEvery { podcastDao.getPodcast(feedUrl) } returns existingPodcast
+
+        coEvery { podcastApi.withRssStreamConditional<Any>(eq(feedUrl), eq("\"etag_123\""), eq("lm_123"), any()) } coAnswers {
+            val block = arg<suspend (com.yuval.podcasts.data.network.RssFetchResult) -> Any>(3)
+            block(com.yuval.podcasts.data.network.RssFetchResult.NotModified)
+        }
+
+        repository.fetchAndStorePodcast(feedUrl)
+
+        verify(exactly = 1) { logManager.d("PodcastRepository", match { it.contains("304") }) }
+        verify(exactly = 0) { logManager.i("PodcastRepository", match { it.contains("304") }, any()) }
     }
 
     @Test
@@ -504,13 +521,13 @@ class PodcastRepositoryTest {
         coEvery { episodeDao.syncNetworkEpisodes(any()) } returns 1
 
         val progressUpdates = mutableListOf<Pair<Int, Int>>()
-        val totalNew = repository.refreshPodcasts(
+        val result = repository.refreshPodcasts(
             urls = listOf(com.yuval.podcasts.data.Constants.LOCAL_PODCAST_FEED_URL, feedUrl),
             forceRefresh = false,
             onProgress = { current, total -> progressUpdates.add(current to total) }
         )
 
-        assertEquals(1, totalNew)
+        assertEquals(1, result.newEpisodes)
         assertEquals(listOf(1 to 1), progressUpdates)
         coVerify(exactly = 0) {
             podcastApi.withRssStreamConditional<Int>(
@@ -521,6 +538,34 @@ class PodcastRepositoryTest {
             )
         }
         verify(exactly = 0) { logManager.e(any(), match { it.contains(com.yuval.podcasts.data.Constants.LOCAL_PODCAST_FEED_URL) }, any()) }
+    }
+
+    @Test
+    fun refreshPodcasts_tracksAttemptedFailedAndUnchangedCounts() = runBlocking {
+        val okUrl = "http://example.com/ok"
+        val unchangedUrl = "http://example.com/unchanged"
+        val failingUrl = "http://example.com/fail"
+
+        val okPodcast = Podcast(okUrl, "OK", "Desc", "Img", "Web")
+        val okEpisodes = listOf(
+            NetworkEpisodeWithChapters(com.yuval.podcasts.data.db.entity.NetworkEpisode("ep1", okUrl, "Ep1", "Desc", "audio1", null, null, 0L, 0L), emptyList()),
+            NetworkEpisodeWithChapters(com.yuval.podcasts.data.db.entity.NetworkEpisode("ep2", okUrl, "Ep2", "Desc", "audio2", null, null, 0L, 0L), emptyList())
+        )
+        stubFetchPodcastData(okUrl, ParsedPodcast(okPodcast, okEpisodes))
+        coEvery { episodeDao.syncNetworkEpisodes(any()) } returns 2
+
+        coEvery { podcastApi.withRssStreamConditional<Any>(eq(unchangedUrl), any(), any(), any()) } coAnswers {
+            val block = arg<suspend (com.yuval.podcasts.data.network.RssFetchResult) -> Any>(3)
+            block(com.yuval.podcasts.data.network.RssFetchResult.NotModified)
+        }
+        coEvery { podcastApi.withRssStreamConditional<Any>(eq(failingUrl), any(), any(), any()) } throws java.io.IOException("network down")
+
+        val result = repository.refreshPodcasts(listOf(okUrl, unchangedUrl, failingUrl), forceRefresh = false)
+
+        assertEquals(
+            RefreshResult(newEpisodes = 2, attemptedFeeds = 3, failedFeeds = 1, unchangedFeeds = 1),
+            result
+        )
     }
 
     private fun testEpisode(id: String, feedUrl: String, pubDate: Long): Episode =

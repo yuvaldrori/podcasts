@@ -271,6 +271,86 @@ class PlaybackServiceTest {
 
         job.cancel()
     }
+
+    @Test
+    fun playerListener_onIsPlayingChanged_whenIdleWithPlayWhenReadyTrue_savesPosition() = runTest {
+        val removeEpisodeUseCase = mockk<RemoveEpisodeUseCase>(relaxed = true)
+        val settingsRepository = mockk<SettingsRepository>(relaxed = true)
+        val logManager = mockk<LogManager>(relaxed = true)
+        val player = mockk<Player>(relaxed = true)
+        val onSavePosition = mockk<(String?, Long?) -> Unit>(relaxed = true)
+
+        every { player.playWhenReady } returns true
+        every { player.playbackState } returns Player.STATE_IDLE
+        every { player.currentMediaItem } returns MediaItem.Builder().setMediaId("ep1").build()
+        every { player.currentPosition } returns 12_000L
+
+        val testDispatcher = UnconfinedTestDispatcher(testScheduler)
+
+        val listener = PlaybackServicePlayerListener(
+            removeEpisodeUseCase = removeEpisodeUseCase,
+            settingsRepository = settingsRepository,
+            logManager = logManager,
+            serviceScope = this,
+            ioDispatcher = testDispatcher,
+            getCurrentPlayer = { player },
+            onSavePosition = onSavePosition
+        )
+
+        listener.onIsPlayingChanged(false)
+
+        verify(exactly = 1) { onSavePosition(null, null) }
+    }
+
+    @Test
+    fun playerListener_onStateEnded_whenCurrentlyPlayingIdNull_fallsBackToCurrentMediaItem() = runTest {
+        val removeEpisodeUseCase = mockk<RemoveEpisodeUseCase>(relaxed = true)
+        val settingsRepository = mockk<SettingsRepository>(relaxed = true)
+        val logManager = mockk<LogManager>(relaxed = true)
+        val player = mockk<Player>(relaxed = true)
+        every { player.currentMediaItem } returns MediaItem.Builder().setMediaId("ep_fallback").build()
+
+        val testDispatcher = UnconfinedTestDispatcher(testScheduler)
+
+        val listener = PlaybackServicePlayerListener(
+            removeEpisodeUseCase = removeEpisodeUseCase,
+            settingsRepository = settingsRepository,
+            logManager = logManager,
+            serviceScope = this,
+            ioDispatcher = testDispatcher,
+            getCurrentPlayer = { player },
+            initialCurrentlyPlayingId = null
+        )
+
+        listener.onPlaybackStateChanged(Player.STATE_ENDED)
+
+        coVerify(exactly = 1) { removeEpisodeUseCase("ep_fallback", true) }
+    }
+
+    @Test
+    fun playerListener_onStateEnded_whenCurrentlyPlayingIdNullAndMediaIdEmpty_doesNotRemoveEpisode() = runTest {
+        val removeEpisodeUseCase = mockk<RemoveEpisodeUseCase>(relaxed = true)
+        val settingsRepository = mockk<SettingsRepository>(relaxed = true)
+        val logManager = mockk<LogManager>(relaxed = true)
+        val player = mockk<Player>(relaxed = true)
+        every { player.currentMediaItem } returns MediaItem.EMPTY
+
+        val testDispatcher = UnconfinedTestDispatcher(testScheduler)
+
+        val listener = PlaybackServicePlayerListener(
+            removeEpisodeUseCase = removeEpisodeUseCase,
+            settingsRepository = settingsRepository,
+            logManager = logManager,
+            serviceScope = this,
+            ioDispatcher = testDispatcher,
+            getCurrentPlayer = { player },
+            initialCurrentlyPlayingId = null
+        )
+
+        listener.onPlaybackStateChanged(Player.STATE_ENDED)
+
+        coVerify(exactly = 0) { removeEpisodeUseCase(any(), any()) }
+    }
 }
 
 

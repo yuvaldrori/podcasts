@@ -67,7 +67,7 @@ internal class PlaybackServicePlayerListener(
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         if (!isPlaying) {
             val player = getCurrentPlayer()
-            if (!player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
+            if ((!player.playWhenReady || player.playbackState == Player.STATE_IDLE) && player.playbackState != Player.STATE_ENDED) {
                 val mediaId = player.currentMediaItem?.mediaId
                 if (mediaId != null) {
                     updateCachedPosition(mediaId, player.currentPosition)
@@ -79,7 +79,7 @@ internal class PlaybackServicePlayerListener(
 
     override fun onPlaybackStateChanged(playbackState: Int) {
         if (playbackState == Player.STATE_ENDED) {
-            val lastId = currentlyPlayingId
+            val lastId = currentlyPlayingId ?: getCurrentPlayer().currentMediaItem?.mediaId?.takeIf { it.isNotEmpty() }
             logManager.i("PlaybackService", "Playback ended. lastId=$lastId")
             if (lastId != null) {
                 positionCache.remove(lastId)

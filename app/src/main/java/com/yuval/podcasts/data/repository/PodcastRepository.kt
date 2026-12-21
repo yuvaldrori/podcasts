@@ -38,6 +38,13 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 
+data class RefreshResult(
+    val newEpisodes: Int = 0,
+    val attemptedFeeds: Int = 0,
+    val failedFeeds: Int = 0,
+    val unchangedFeeds: Int = 0
+)
+
 interface PodcastRepository {
     val allPodcasts: Flow<List<Podcast>>
     val listeningQueue: Flow<List<EpisodeWithPodcast>>
@@ -67,7 +74,7 @@ interface PodcastRepository {
         urls: List<String>,
         forceRefresh: Boolean = false,
         onProgress: suspend (current: Int, total: Int) -> Unit = { _, _ -> }
-    ): Int
+    ): RefreshResult
 }
 @Singleton
 class DefaultPodcastRepository @Inject constructor(
@@ -117,16 +124,28 @@ class DefaultPodcastRepository @Inject constructor(
         episodeDao.insertEpisodes(episodes)
     }
 
+    private sealed class FetchOutcome {
+        data object NotModified : FetchOutcome()
+        data class Updated(val newEpisodes: Int) : FetchOutcome()
+    }
+
     override suspend fun fetchAndStorePodcast(feedUrl: String, forceRefresh: Boolean): Int {
-        if (feedUrl == Constants.LOCAL_PODCAST_FEED_URL) return 0
+        return when (val outcome = fetchAndStorePodcastOutcome(feedUrl, forceRefresh)) {
+            is FetchOutcome.NotModified -> 0
+            is FetchOutcome.Updated -> outcome.newEpisodes
+        }
+    }
+
+    private suspend fun fetchAndStorePodcastOutcome(feedUrl: String, forceRefresh: Boolean): FetchOutcome {
+        if (feedUrl == Constants.LOCAL_PODCAST_FEED_URL) return FetchOutcome.Updated(0)
         val existingPodcast = podcastDao.getPodcast(feedUrl)
         val etag = if (forceRefresh) null else existingPodcast?.etag
         val lastModified = if (forceRefresh) null else existingPodcast?.lastModified
         return podcastApi.withRssStreamConditional(feedUrl, etag, lastModified) { fetchResult ->
             when (fetchResult) {
                 is RssFetchResult.NotModified -> {
-                    logManager.i("PodcastRepository", "Feed $feedUrl is unchanged (304 Not Modified)")
-                    0
+                    logManager.d("PodcastRepository", "Feed $feedUrl is unchanged (304 Not Modified)")
+                    FetchOutcome.NotModified
                 }
                 is RssFetchResult.Success -> {
                     val parsed = rssParser.parse(fetchResult.stream, feedUrl)
@@ -135,19 +154,20 @@ class DefaultPodcastRepository @Inject constructor(
                         lastModified = fetchResult.lastModified
                     )
 
-                    database.withTransaction {
+                    val count = database.withTransaction {
                         podcastDao.insertPodcast(updatedPodcast)
 
                         val networkEpisodes = parsed.episodes.map { it.episode }
-                        val count = episodeDao.syncNetworkEpisodes(networkEpisodes)
+                        val newCount = episodeDao.syncNetworkEpisodes(networkEpisodes)
 
                         val episodeIds = parsed.episodes.map { it.episode.id }
                         val allChapters = parsed.episodes.flatMap { item ->
                             item.chapters.map { it.copy(episodeId = item.episode.id) }
                         }
                         chapterDao.updateChaptersBulk(episodeIds, allChapters)
-                        count
+                        newCount
                     }
+                    FetchOutcome.Updated(count)
                 }
             }
         }
@@ -235,21 +255,30 @@ class DefaultPodcastRepository @Inject constructor(
         urls: List<String>,
         forceRefresh: Boolean,
         onProgress: suspend (current: Int, total: Int) -> Unit
-    ): Int = coroutineScope {
+    ): RefreshResult = coroutineScope {
         val remoteUrls = urls.filter { it != Constants.LOCAL_PODCAST_FEED_URL }
-        if (remoteUrls.isEmpty()) return@coroutineScope 0
+        if (remoteUrls.isEmpty()) return@coroutineScope RefreshResult()
         val semaphore = Semaphore(Constants.MAX_PARALLEL_REFRESHES)
         val completedCount = AtomicInteger(0)
+        val failedCount = AtomicInteger(0)
+        val unchangedCount = AtomicInteger(0)
         val total = remoteUrls.size
 
         val deferreds = remoteUrls.map { url ->
             async {
                 semaphore.withPermit {
                     try {
-                        fetchAndStorePodcast(url, forceRefresh)
+                        when (val outcome = fetchAndStorePodcastOutcome(url, forceRefresh)) {
+                            is FetchOutcome.NotModified -> {
+                                unchangedCount.incrementAndGet()
+                                0
+                            }
+                            is FetchOutcome.Updated -> outcome.newEpisodes
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
+                        failedCount.incrementAndGet()
                         logManager.e("PodcastRepository", "Failed to refresh podcast: $url", mapOf("error" to (e.javaClass.simpleName + ": " + e.message)))
                         0
                     } finally {
@@ -259,7 +288,12 @@ class DefaultPodcastRepository @Inject constructor(
                 }
             }
         }
-        deferreds.awaitAll().sum()
+        RefreshResult(
+            newEpisodes = deferreds.awaitAll().sum(),
+            attemptedFeeds = total,
+            failedFeeds = failedCount.get(),
+            unchangedFeeds = unchangedCount.get()
+        )
     }
 
     private fun deleteLocalFile(episodeId: String, path: String) {

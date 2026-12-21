@@ -3,6 +3,7 @@ package com.yuval.podcasts.utils
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -11,8 +12,10 @@ import org.robolectric.RobolectricTestRunner
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
+import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 @RunWith(RobolectricTestRunner::class)
@@ -88,6 +91,52 @@ class LogManagerTest {
         assertTrue(
             "Concurrently logged entry must be persisted after export completes",
             verifyOut.toString("UTF-8").contains("concurrent-non-blocking-entry")
+        )
+    }
+
+    @Test
+    fun log_concurrentCalls_preserveMonotonicTimestampOrder() {
+        val logManager = LogManager(context)
+        val t0 = Instant.parse("2026-12-20T12:00:00.000Z")
+        val callCounter = AtomicInteger(0)
+        val thread1EnteredClock = CountDownLatch(1)
+        val thread2Finished = CountDownLatch(1)
+
+        logManager.clock = {
+            if (callCounter.incrementAndGet() == 1) {
+                thread1EnteredClock.countDown()
+                thread2Finished.await(150, TimeUnit.MILLISECONDS)
+                t0
+            } else {
+                t0.plusMillis(10)
+            }
+        }
+
+        val t1 = thread {
+            logManager.i("Test", "first")
+        }
+
+        assertTrue("Thread 1 should enter clock()", thread1EnteredClock.await(5, TimeUnit.SECONDS))
+
+        val t2 = thread {
+            logManager.i("Test", "second")
+            thread2Finished.countDown()
+        }
+
+        t1.join(5_000)
+        t2.join(5_000)
+
+        val out = ByteArrayOutputStream()
+        logManager.exportLogsToStream(out)
+        val entries = out.toString("UTF-8")
+            .lines()
+            .filter { it.isNotBlank() }
+            .map { Json.decodeFromString<LogEntry>(it) }
+
+        assertEquals(2, entries.size)
+        assertTrue(
+            "Log timestamps must be monotonically non-decreasing, got ${entries[0].timestamp} then ${entries[1].timestamp}",
+            entries[0].timestamp <= entries[1].timestamp
         )
     }
 }

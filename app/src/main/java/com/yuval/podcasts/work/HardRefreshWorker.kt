@@ -22,5 +22,6 @@ class HardRefreshWorker @AssistedInject constructor(
     logManager = logManager,
     forceRefresh = true,
     notificationId = Constants.NOTIFICATION_ID_HARD_REFRESH,
-    workerTag = "HardRefreshWorker"
+    workerTag = "HardRefreshWorker",
+    useForegroundService = false
 )
