@@ -6,6 +6,7 @@ endif
 export ANDROID_HOME
 ADB := $(ANDROID_HOME)/platform-tools/adb
 AVDMANAGER := $(ANDROID_HOME)/cmdline-tools/latest/bin/avdmanager
+EMULATOR := $(ANDROID_HOME)/emulator/emulator
 
 # Default target
 all: verify
@@ -76,8 +77,8 @@ check-updates:
 
 AVD_NAME ?= small_phone
 AVD_DEVICE ?= small_phone
-AVD_CORES ?= 2
-AVD_RAM ?= 3072
+AVD_CORES ?= 3
+AVD_RAM ?= 4096
 SYS_IMG_37 := system-images;android-37.0;google_apis_ps16k;x86_64
 
 emulator:
@@ -92,15 +93,45 @@ emulator:
 			ln -s "$$HOME/.config/.android/avd/$(AVD_NAME).ini" "$$HOME/.android/avd/$(AVD_NAME).ini"; \
 		fi; \
 	fi
-	@if ! ps -ef | grep -q "[q]emu-system.*@$(AVD_NAME)"; then \
+	@if ! ps -ef | grep -qE "[q]emu-system.*(@|-avd[[:space:]]+)$(AVD_NAME)([[:space:]]|$$)"; then \
+		if [ ! -x "$(EMULATOR)" ]; then \
+			echo "Emulator binary not found or not executable: $(EMULATOR)" >&2; \
+			exit 1; \
+		fi; \
 		CFG="$$HOME/.android/avd/$(AVD_NAME).avd/config.ini"; \
 		if [ -f "$$CFG" ]; then \
-			sed -i '/^hw\.cpu\.ncore=/d; /^hw\.gpu\.enabled=/d; /^hw\.gpu\.mode=/d; /^hw\.ramSize=/d; /^showDeviceFrame=/d; /^hw\.lcd\.vsync=/d; /^hw\.camera\.back=/d; /^hw\.camera\.front=/d; /^hw\.gps=/d; /^hw\.accelerometer=/d; /^hw\.accelerometer_uncalibrated=/d; /^hw\.gyroscope=/d; /^hw\.sensors\.gyroscope_uncalibrated=/d; /^hw\.sensors\.magnetic_field=/d; /^hw\.sensors\.magnetic_field_uncalibrated=/d; /^hw\.sensors\.orientation=/d; /^hw\.sensors\.proximity=/d; /^hw\.sensors\.pressure=/d; /^hw\.sensors\.humidity=/d; /^hw\.sensors\.temperature=/d' "$$CFG"; \
-			printf 'hw.cpu.ncore=%s\nhw.gpu.enabled=yes\nhw.gpu.mode=swiftshader\nhw.ramSize=%s\nshowDeviceFrame=no\nhw.lcd.vsync=30\nhw.camera.back=none\nhw.camera.front=none\nhw.gps=no\nhw.accelerometer=no\nhw.accelerometer_uncalibrated=no\nhw.gyroscope=no\nhw.sensors.gyroscope_uncalibrated=no\nhw.sensors.magnetic_field=no\nhw.sensors.magnetic_field_uncalibrated=no\nhw.sensors.orientation=no\nhw.sensors.proximity=no\nhw.sensors.pressure=no\nhw.sensors.humidity=no\nhw.sensors.temperature=no\n' "$(AVD_CORES)" "$(AVD_RAM)" >> "$$CFG"; \
+			sed -i '/^hw\.cpu\.ncore=/d; /^hw\.gpu\.enabled=/d; /^hw\.gpu\.mode=/d; /^hw\.ramSize=/d; /^showDeviceFrame=/d; /^hw\.lcd\.vsync=/d; /^hw\.audioInput=/d; /^hw\.audioOutput=/d; /^hw\.gsmModem=/d; /^hw\.sdCard=/d; /^hw\.camera\.back=/d; /^hw\.camera\.front=/d; /^hw\.gps=/d; /^hw\.accelerometer=/d; /^hw\.accelerometer_uncalibrated=/d; /^hw\.gyroscope=/d; /^hw\.sensors\.gyroscope_uncalibrated=/d; /^hw\.sensors\.magnetic_field=/d; /^hw\.sensors\.magnetic_field_uncalibrated=/d; /^hw\.sensors\.orientation=/d; /^hw\.sensors\.proximity=/d; /^hw\.sensors\.pressure=/d; /^hw\.sensors\.humidity=/d; /^hw\.sensors\.temperature=/d' "$$CFG"; \
+			printf 'hw.cpu.ncore=%s\nhw.gpu.enabled=yes\nhw.gpu.mode=swangle\nhw.ramSize=%s\nshowDeviceFrame=no\nhw.lcd.vsync=20\nhw.audioInput=no\nhw.audioOutput=no\nhw.gsmModem=no\nhw.sdCard=no\nhw.camera.back=none\nhw.camera.front=none\nhw.gps=no\nhw.accelerometer=no\nhw.accelerometer_uncalibrated=no\nhw.gyroscope=no\nhw.sensors.gyroscope_uncalibrated=no\nhw.sensors.magnetic_field=no\nhw.sensors.magnetic_field_uncalibrated=no\nhw.sensors.orientation=no\nhw.sensors.proximity=no\nhw.sensors.pressure=no\nhw.sensors.humidity=no\nhw.sensors.temperature=no\n' "$(AVD_CORES)" "$(AVD_RAM)" >> "$$CFG"; \
+		fi; \
+		mkdir -p "$$HOME/.android/$(AVD_NAME)"; \
+		LOG="$$HOME/.android/$(AVD_NAME)/emulator.log"; \
+		printf '\n--------- Emulator start at %s\n' "$$(date -Iseconds)" >> "$$LOG"; \
+		nohup "$(EMULATOR)" @"$(AVD_NAME)" \
+			-no-snapshot -no-boot-anim -no-audio -no-sim -no-metrics -no-passive-gps \
+			>>"$$LOG" 2>&1 </dev/null & \
+		EMU_PID=$$!; \
+		sleep 2; \
+		if ! kill -0 "$$EMU_PID" 2>/dev/null; then \
+			echo "Emulator exited immediately. Last 30 log lines from $$LOG:" >&2; \
+			tail -n 30 "$$LOG" >&2; \
+			exit 1; \
 		fi; \
 	fi
-	android emulator start "$(AVD_NAME)" || ps -ef | grep -q "[q]emu-system.*@$(AVD_NAME)"
-	@"$(ADB)" wait-for-device
+	@i=0; while [ "$$i" -lt 60 ]; do \
+		if "$(ADB)" get-state 2>/dev/null | grep -qx "device"; then \
+			break; \
+		fi; \
+		if ! ps -ef | grep -qE "[q]emu-system.*(@|-avd[[:space:]]+)$(AVD_NAME)([[:space:]]|$$)"; then \
+			echo "Emulator process exited before ADB came online." >&2; \
+			exit 1; \
+		fi; \
+		sleep 2; \
+		i=$$((i+1)); \
+	done
+	@if ! "$(ADB)" get-state 2>/dev/null | grep -qx "device"; then \
+		echo "Timed out waiting for emulator ADB device." >&2; \
+		exit 1; \
+	fi
 	@i=0; while [ "$$i" -lt 150 ]; do \
 		if [ "$$("$(ADB)" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && \
 		   "$(ADB)" shell settings get global device_provisioned >/dev/null 2>&1; then \
@@ -109,29 +140,33 @@ emulator:
 		sleep 2; \
 		i=$$((i+1)); \
 	done
-	@"$(ADB)" shell settings put global hide_error_dialogs 0
-	@"$(ADB)" shell settings put secure anr_show_background 0
-	@"$(ADB)" shell settings put secure show_first_crash_dialog 0
-	@"$(ADB)" shell settings put global disable_window_blurs 1
-	@"$(ADB)" shell settings put global window_animation_scale 0
-	@"$(ADB)" shell settings put global transition_animation_scale 0
-	@"$(ADB)" shell settings put global animator_duration_scale 0
-	@"$(ADB)" shell svc bluetooth disable >/dev/null 2>&1 || true
-	@"$(ADB)" shell pm disable-user --user 0 com.google.android.googlequicksearchbox >/dev/null 2>&1 || true
-	@"$(ADB)" shell pm disable-user --user 0 com.google.android.as >/dev/null 2>&1 || true
-	@"$(ADB)" shell pm disable-user --user 0 com.google.android.tts >/dev/null 2>&1 || true
-	@"$(ADB)" shell pm disable-user --user 0 com.google.android.apps.wellbeing >/dev/null 2>&1 || true
-	@"$(ADB)" shell pm disable-user --user 0 com.google.android.apps.photos >/dev/null 2>&1 || true
-	@"$(ADB)" shell pm disable-user --user 0 com.google.android.settings.intelligence >/dev/null 2>&1 || true
-	@"$(ADB)" shell pm disable-user --user 0 com.google.android.apps.restore >/dev/null 2>&1 || true
-	@"$(ADB)" shell pm disable-user --user 0 com.android.chrome >/dev/null 2>&1 || true
 	@i=0; while [ "$$i" -lt 60 ]; do \
-		if "$(ADB)" shell 'dumpsys window windows' 2>/dev/null | grep -q "mCurrentFocus"; then \
+		if "$(ADB)" shell 'dumpsys window' 2>/dev/null | grep -q "mCurrentFocus=Window{"; then \
 			break; \
 		fi; \
 		sleep 2; \
 		i=$$((i+1)); \
 	done
+	@"$(ADB)" shell 'settings put global hide_error_dialogs 1; \
+		settings put secure anr_show_background 0; \
+		settings put secure show_first_crash_dialog 0; \
+		settings put global disable_window_blurs 1; \
+		settings put global window_animation_scale 0; \
+		settings put global transition_animation_scale 0; \
+		settings put global animator_duration_scale 0; \
+		svc bluetooth disable >/dev/null 2>&1 || true; \
+		enabled=$$(pm list packages -e | tr -d "\r"); \
+		for pkg in \
+			com.google.android.googlequicksearchbox \
+			com.google.android.as \
+			com.google.android.tts \
+			com.google.android.apps.wellbeing \
+			com.google.android.apps.photos \
+			com.google.android.settings.intelligence \
+			com.google.android.apps.restore \
+			com.android.chrome; do \
+			printf "%s\n" "$$enabled" | grep -Fqx "package:$$pkg" && pm disable-user --user 0 "$$pkg" >/dev/null 2>&1 || true; \
+		done'
 	@i=0; while [ "$$i" -lt 10 ] && "$(ADB)" shell 'dumpsys window windows' 2>/dev/null | grep -q "Application Not Responding"; do \
 		android input tap --idle-interval=0 --match=first "id=android:id/aerr_wait" >/dev/null 2>&1 || \
 			"$(ADB)" shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true; \
