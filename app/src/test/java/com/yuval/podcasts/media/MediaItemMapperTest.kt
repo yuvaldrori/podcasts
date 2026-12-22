@@ -208,5 +208,49 @@ class MediaItemMapperTest {
             tempFile.delete()
         }
     }
+
+    @Test
+    fun testFromEpisodeWithBlankArtworkUrlReturnsNullArtworkUri() {
+        val episode = Episode(
+            id = "blank-art-id",
+            podcastFeedUrl = "https://feed.url",
+            title = "Blank Art Episode",
+            description = "Description",
+            audioUrl = "https://audio.url/ep.mp3",
+            pubDate = 123456789L,
+            duration = 3600L,
+            imageUrl = null,
+            localFilePath = null,
+            downloadStatus = 0
+        )
+
+        assertEquals(null, MediaItemMapper.fromEpisode(episode, podcastImageUrl = "")?.mediaMetadata?.artworkUri)
+        assertEquals(null, MediaItemMapper.fromEpisode(episode, podcastImageUrl = "   ")?.mediaMetadata?.artworkUri)
+    }
+
+    @Test
+    fun testFromEpisodeWithBlankEpisodeArtworkFallsBackToPodcastArtwork() {
+        val episode = Episode(
+            id = "blank-ep-art-id",
+            podcastFeedUrl = "https://feed.url",
+            title = "Blank Episode Art",
+            description = "Description",
+            audioUrl = "https://audio.url/ep.mp3",
+            pubDate = 123456789L,
+            duration = 3600L,
+            imageUrl = "",
+            localFilePath = null,
+            downloadStatus = 0
+        )
+
+        assertEquals(
+            "https://podcast.image.url",
+            MediaItemMapper.fromEpisode(episode, podcastImageUrl = "https://podcast.image.url")?.mediaMetadata?.artworkUri?.toString()
+        )
+        assertEquals(
+            "https://podcast.image.url",
+            MediaItemMapper.fromEpisode(episode.copy(imageUrl = "   "), podcastImageUrl = "https://podcast.image.url")?.mediaMetadata?.artworkUri?.toString()
+        )
+    }
 }
 

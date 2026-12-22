@@ -99,7 +99,7 @@ object Constants {
     const val GITHUB_LATEST_RELEASE_API_URL = "https://api.github.com/repos/yuvaldrori/podcasts/releases/tags/latest"
     const val SYNC_RETRY_COUNT = 3
     const val PERIODIC_CLEANUP_INTERVAL_HOURS = 24L
-    const val PERIODIC_HARD_REFRESH_INTERVAL_DAYS = 7L
+    const val PERIODIC_HARD_REFRESH_INTERVAL_DAYS = 1L
     const val BYTES_PER_KB = 1024L
     const val BYTES_PER_MB = 1024L * 1024L
     const val DOWNLOAD_BUFFER_SIZE_BYTES = 64 * 1024

@@ -45,6 +45,7 @@ class PlaybackResumptionTest {
         service.queueDao = queueDao
         service.removeEpisodeUseCase = mockk(relaxed = true)
         service.settingsRepository = settingsRepository
+        service.logManager = mockk(relaxed = true)
 
         val playerField = PlaybackService::class.java.getDeclaredField("currentPlayer")
         playerField.isAccessible = true
@@ -159,5 +160,120 @@ class PlaybackResumptionTest {
         verify(exactly = 1) { service.exoPlayer.prepare() }
         verify(exactly = 0) { service.exoPlayer.setMediaItems(any()) }
         verify(exactly = 0) { service.exoPlayer.seekTo(any<Int>(), any<Long>()) }
+    }
+
+    @Test
+    fun observeQueue_positionOnlyUpdate_updatesCachedPositionWithoutRebuildingOrSyncingPlayer() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val scope = kotlinx.coroutines.CoroutineScope(dispatcher + kotlinx.coroutines.SupervisorJob())
+        bindDispatchers(dispatcher, scope)
+
+        val podcast = Podcast("feed-url", "Show Name", "Desc", "https://art.test/show.png", "https://web.test")
+        val ep1 = Episode("ep1", "feed-url", "Ep 1", "D1", "https://cdn.test/1.mp3", null, null, 1000L, 600L, 0, null, false, 5000L, null)
+        val queueFlow = kotlinx.coroutines.flow.MutableStateFlow(listOf(EpisodeWithPodcast(ep1, podcast)))
+        every { queueDao.getQueueEpisodesWithPodcast() } returns queueFlow
+        coEvery { settingsRepository.getLastPlayedEpisodeId() } returns "ep1"
+        every { service.exoPlayer.mediaItemCount } returns 0
+
+        val listener = mockk<PlaybackServicePlayerListener>(relaxed = true)
+        val listenerField = PlaybackService::class.java.getDeclaredField("playerListener")
+        listenerField.isAccessible = true
+        listenerField.set(service, listener)
+
+        try {
+            service.observeQueue()
+            testScheduler.advanceUntilIdle()
+
+            verify(exactly = 1) { service.exoPlayer.setMediaItems(any(), 0, 5000L) }
+            io.mockk.clearMocks(service.exoPlayer, answers = false)
+            io.mockk.clearMocks(listener, answers = false)
+
+            val ep1Moved = ep1.copy(lastPlayedPosition = 25000L)
+            val existingMediaItem = androidx.media3.common.MediaItem.Builder().setMediaId("ep1").build()
+            every { service.exoPlayer.mediaItemCount } returns 1
+            every { service.exoPlayer.currentMediaItem } returns existingMediaItem
+            every { service.exoPlayer.getMediaItemAt(0) } returns existingMediaItem
+            queueFlow.value = listOf(EpisodeWithPodcast(ep1Moved, podcast))
+            testScheduler.advanceUntilIdle()
+
+            verify(exactly = 1) { listener.updateCachedPositions(listOf(ep1Moved)) }
+            verify(exactly = 1) { service.exoPlayer.currentMediaItem }
+            verify(exactly = 0) { service.exoPlayer.getMediaItemAt(any()) }
+            verify(exactly = 0) { service.exoPlayer.setMediaItems(any()) }
+            verify(exactly = 0) { service.exoPlayer.replaceMediaItem(any(), any()) }
+
+            // A real metadata change must still trigger player sync
+            val ep1Renamed = ep1Moved.copy(title = "Updated Title")
+            queueFlow.value = listOf(EpisodeWithPodcast(ep1Renamed, podcast))
+            testScheduler.advanceUntilIdle()
+            verify(atLeast = 3) { service.exoPlayer.currentMediaItem }
+        } finally {
+            scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        }
+    }
+
+    @Test
+    fun observeQueue_afterActiveTrackChanges_resyncsPreviouslyActiveItemWhenMetadataHadChanged() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val scope = kotlinx.coroutines.CoroutineScope(dispatcher + kotlinx.coroutines.SupervisorJob())
+        bindDispatchers(dispatcher, scope)
+
+        val podcast = Podcast("feed-url", "Show Name", "Desc", "https://art.test/show.png", "https://web.test")
+        val ep1 = Episode("ep1", "feed-url", "Ep 1", "D1", "https://cdn.test/1.mp3", null, null, 1000L, 600L, 0, null, false, 0L, null)
+        val ep2 = Episode("ep2", "feed-url", "Ep 2", "D2", "https://cdn.test/2.mp3", null, null, 2000L, 600L, 0, null, false, 0L, null)
+        val item1 = androidx.media3.common.MediaItem.Builder().setMediaId("ep1").setUri("https://cdn.test/1.mp3").build()
+        val item2 = androidx.media3.common.MediaItem.Builder().setMediaId("ep2").setUri("https://cdn.test/2.mp3").build()
+        val queueFlow = kotlinx.coroutines.flow.MutableStateFlow(
+            listOf(EpisodeWithPodcast(ep1, podcast), EpisodeWithPodcast(ep2, podcast))
+        )
+        every { queueDao.getQueueEpisodesWithPodcast() } returns queueFlow
+        coEvery { settingsRepository.getLastPlayedEpisodeId() } returns "ep1"
+        every { service.exoPlayer.mediaItemCount } returns 0
+
+        try {
+            service.observeQueue()
+            testScheduler.advanceUntilIdle()
+
+            io.mockk.clearMocks(service.exoPlayer, answers = false)
+            every { service.exoPlayer.mediaItemCount } returns 2
+            every { service.exoPlayer.getMediaItemAt(0) } returns item1
+            every { service.exoPlayer.getMediaItemAt(1) } returns item2
+            every { service.exoPlayer.currentMediaItem } returns item1
+            every { service.exoPlayer.currentMediaItemIndex } returns 0
+
+            val tempFile = java.io.File.createTempFile("ep1_dl", ".mp3").apply { deleteOnExit() }
+            try {
+                // ep1 finishes downloading while active — QueuePlaylistSynchronizer skips replacing index 0
+                val ep1Downloaded = ep1.copy(downloadStatus = 2, localFilePath = tempFile.absolutePath)
+                queueFlow.value = listOf(EpisodeWithPodcast(ep1Downloaded, podcast), EpisodeWithPodcast(ep2, podcast))
+                testScheduler.advanceUntilIdle()
+                verify(exactly = 0) { service.exoPlayer.replaceMediaItem(0, any()) }
+
+                // Now playback moves to ep2; next position-only emission must re-sync ep1
+                io.mockk.clearMocks(service.exoPlayer, answers = false)
+                every { service.exoPlayer.mediaItemCount } returns 2
+                every { service.exoPlayer.getMediaItemAt(0) } returns item1
+                every { service.exoPlayer.getMediaItemAt(1) } returns item2
+                every { service.exoPlayer.currentMediaItem } returns item2
+                every { service.exoPlayer.currentMediaItemIndex } returns 1
+
+                queueFlow.value = listOf(
+                    EpisodeWithPodcast(ep1Downloaded, podcast),
+                    EpisodeWithPodcast(ep2.copy(lastPlayedPosition = 15_000L), podcast)
+                )
+                testScheduler.advanceUntilIdle()
+
+                verify(exactly = 1) {
+                    service.exoPlayer.replaceMediaItem(
+                        0,
+                        match { it.localConfiguration?.uri?.toString() == tempFile.absolutePath }
+                    )
+                }
+            } finally {
+                tempFile.delete()
+            }
+        } finally {
+            scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        }
     }
 }

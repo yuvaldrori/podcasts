@@ -22,7 +22,7 @@ enum class DownloadStatus(val value: Int) {
     primaryKeys = ["id", "podcastFeedUrl"],
     indices = [
         Index(value = ["isPlayed", "pubDate"]),
-        Index(value = ["podcastFeedUrl"])
+        Index(value = ["podcastFeedUrl", "pubDate"])
     ]
 )
 data class Episode(

@@ -139,4 +139,19 @@ class LogManagerTest {
             entries[0].timestamp <= entries[1].timestamp
         )
     }
+
+    @Test
+    fun constructor_doesNotCreateLogDirectoryOnDisk() {
+        val logDir = File(context.filesDir, "logs")
+        assertTrue("Log directory should not exist before creating LogManager", !logDir.exists())
+
+        val logManager = LogManager(context)
+        assertTrue("LogManager constructor must not eagerly create logs directory", !logDir.exists())
+
+        logManager.i("TestTag", "deferred-dir-entry")
+        val out = ByteArrayOutputStream()
+        logManager.exportLogsToStream(out)
+        assertTrue("Log directory should be created when flushing logs", logDir.exists())
+        assertTrue("Exported output should contain logged entry", out.toString("UTF-8").contains("deferred-dir-entry"))
+    }
 }

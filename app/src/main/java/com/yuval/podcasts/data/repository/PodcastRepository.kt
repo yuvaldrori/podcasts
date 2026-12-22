@@ -57,6 +57,7 @@ interface PodcastRepository {
     fun getEpisodeByIdFlow(id: String): Flow<Episode?>
     fun getEpisodeWithPodcastFlow(id: String): Flow<EpisodeWithPodcast?>
     fun getChapters(episodeId: String): Flow<List<Chapter>>
+    fun isEpisodeInQueue(episodeId: String): Flow<Boolean>
 
     fun getPodcastFlow(feedUrl: String): Flow<Podcast?>
     suspend fun getPodcast(feedUrl: String): Podcast?
@@ -108,8 +109,10 @@ class DefaultPodcastRepository @Inject constructor(
 
     override fun getChapters(episodeId: String): Flow<List<Chapter>> = chapterDao.getChaptersForEpisode(episodeId).distinctUntilChanged()
 
+    override fun isEpisodeInQueue(episodeId: String): Flow<Boolean> = queueDao.isEpisodeInQueue(episodeId).distinctUntilChanged()
+
     override fun getPodcastFlow(feedUrl: String): Flow<Podcast?> {
-        return podcastDao.getPodcastFlow(feedUrl)
+        return podcastDao.getPodcastFlow(feedUrl).distinctUntilChanged()
     }
 
     override suspend fun getPodcast(feedUrl: String): Podcast? {
@@ -228,17 +231,21 @@ class DefaultPodcastRepository @Inject constructor(
         queueDao.removeFromQueueBulk(episodeIds)
         episodeIds.forEach { downloadCoordinator.cancelEpisode(it) }
 
-        // 2. Delete local files in parallel
-        coroutineScope {
-            episodes.map { episode ->
-                async {
-                    episode.localFilePath?.let { deleteLocalFile(episode.id, it) }
-                }
-            }.awaitAll()
+        // 2. Delete local files in parallel (only for episodes that actually have a file path)
+        val localFiles = episodes.mapNotNull { episode ->
+            episode.localFilePath?.let { episode.id to it }
+        }
+        if (localFiles.isNotEmpty()) {
+            coroutineScope {
+                localFiles.map { (id, path) ->
+                    async { deleteLocalFile(id, path) }
+                }.awaitAll()
+            }
         }
 
-        // 3. Delete episodes and podcast from DB
+        // 3. Delete chapters, episodes, and podcast from DB
         database.withTransaction {
+            chapterDao.deleteChaptersByPodcast(feedUrl)
             episodeDao.deleteEpisodesByPodcast(feedUrl)
             podcastDao.deletePodcast(feedUrl)
         }

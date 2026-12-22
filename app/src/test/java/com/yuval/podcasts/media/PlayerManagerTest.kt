@@ -409,5 +409,101 @@ class PlayerManagerTest {
             )
         }
     }
+
+    @Test
+    fun setupControllerListener_beforeSettingsSpeedEmits_preservesExistingPlayerSpeed() {
+        val localSettings = mockk<SettingsRepository>(relaxed = true)
+        every { localSettings.playbackSpeedFlow } returns kotlinx.coroutines.flow.MutableSharedFlow()
+        val pm = PlayerManager(
+            context,
+            localSettings,
+            kotlinx.coroutines.Dispatchers.Unconfined,
+            kotlinx.coroutines.Dispatchers.Unconfined,
+            logManager
+        )
+        try {
+            val browser = mockk<MediaBrowser>(relaxed = true)
+            every { browser.playbackParameters } returns PlaybackParameters(1.5f)
+            val controllerField: Field = PlayerManager::class.java.getDeclaredField("controller")
+            controllerField.isAccessible = true
+            controllerField.set(pm, browser)
+
+            val setupMethod = PlayerManager::class.java.getDeclaredMethod("setupControllerListener")
+            setupMethod.isAccessible = true
+            setupMethod.invoke(pm)
+
+            verify(exactly = 0) { browser.setPlaybackParameters(any()) }
+            assertEquals(1.5f, pm.playbackSpeed.value)
+        } finally {
+            pm.release()
+        }
+    }
+
+    @Test
+    fun playQueue_whenEarlierEpisodeFailsMapping_alignsStartIndex() {
+        val podcast = com.yuval.podcasts.data.db.entity.Podcast("feed", "Podcast", "Desc", "https://art.test/cover.png", "https://web.test")
+        val epBad = Episode("epBad", "feed", "Bad", "D", "http://bad.mp3", null, null, 0L, 0L, 0, null, false, 0L)
+        val epGood = Episode("epGood", "feed", "Good", "D", "http://good.mp3", null, null, 0L, 0L, 0, null, false, 5000L)
+        val goodItem = MediaItem.Builder().setMediaId("epGood").setUri("http://good.mp3").build()
+
+        io.mockk.mockkObject(MediaItemMapper)
+        try {
+            every { MediaItemMapper.fromEpisodeWithPodcast(match { it.episode.id == "epBad" }) } returns null
+            every { MediaItemMapper.fromEpisodeWithPodcast(match { it.episode.id == "epGood" }) } returns goodItem
+
+            playerManager.playQueue(
+                listOf(
+                    com.yuval.podcasts.data.db.entity.EpisodeWithPodcast(epBad, podcast),
+                    com.yuval.podcasts.data.db.entity.EpisodeWithPodcast(epGood, podcast)
+                ),
+                startIndex = 1,
+                startPositionMs = 5000L
+            )
+
+            verify(exactly = 1) {
+                mediaController.setMediaItems(
+                    match { it.size == 1 && it[0].mediaId == "epGood" },
+                    0,
+                    5000L
+                )
+            }
+        } finally {
+            io.mockk.unmockkObject(MediaItemMapper)
+        }
+    }
+
+    @Test
+    fun playQueue_whenTargetEpisodeFailsMapping_fallsBackToFirstMappedEpisodePosition() {
+        val podcast = com.yuval.podcasts.data.db.entity.Podcast("feed", "Podcast", "Desc", "https://art.test/cover.png", "https://web.test")
+        val epGood = Episode("epGood", "feed", "Good", "D", "http://good.mp3", null, null, 0L, 0L, 0, null, false, 12_000L)
+        val epBad = Episode("epBad", "feed", "Bad", "D", "http://bad.mp3", null, null, 0L, 0L, 0, null, false, 99_000L)
+        val goodItem = MediaItem.Builder().setMediaId("epGood").setUri("http://good.mp3").build()
+
+        io.mockk.mockkObject(MediaItemMapper)
+        try {
+            every { MediaItemMapper.fromEpisodeWithPodcast(match { it.episode.id == "epGood" }) } returns goodItem
+            every { MediaItemMapper.fromEpisodeWithPodcast(match { it.episode.id == "epBad" }) } returns null
+
+            playerManager.playQueue(
+                listOf(
+                    com.yuval.podcasts.data.db.entity.EpisodeWithPodcast(epGood, podcast),
+                    com.yuval.podcasts.data.db.entity.EpisodeWithPodcast(epBad, podcast)
+                ),
+                startIndex = 1,
+                startPositionMs = 99_000L
+            )
+
+            verify(exactly = 1) {
+                mediaController.setMediaItems(
+                    match { it.size == 1 && it[0].mediaId == "epGood" },
+                    0,
+                    12_000L
+                )
+            }
+            assertEquals("epGood", playerManager.currentMediaId.value)
+        } finally {
+            io.mockk.unmockkObject(MediaItemMapper)
+        }
+    }
 }
 

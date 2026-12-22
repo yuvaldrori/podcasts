@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Data
 import androidx.work.ListenableWorker
+import androidx.work.NetworkType
 import androidx.work.ProgressUpdater
 import androidx.work.testing.TestListenableWorkerBuilder
 import com.google.common.util.concurrent.Futures
@@ -18,11 +19,13 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 class HardRefreshWorkerTest {
@@ -115,5 +118,43 @@ class HardRefreshWorkerTest {
         assertEquals(listOf(0 to 2, 1 to 2, 2 to 2), reportedProgress)
         assertEquals(0, shadowNotificationManager.allNotifications.size)
         verify(exactly = 0) { logManager.w("HardRefreshWorker", any(), any()) }
+    }
+
+    @Test
+    fun `createPeriodicWorkRequest configures daily unmetered charging schedule with initial delay`() {
+        val request = HardRefreshWorker.createPeriodicWorkRequest()
+        val oneDayMs = TimeUnit.DAYS.toMillis(1)
+
+        assertEquals(oneDayMs, request.workSpec.intervalDuration)
+        assertEquals(oneDayMs, request.workSpec.initialDelay)
+        assertEquals(NetworkType.UNMETERED, request.workSpec.constraints.requiredNetworkType)
+        assertTrue(request.workSpec.constraints.requiresCharging())
+    }
+
+    @Test
+    fun `doWork skips refresh when no remote subscriptions exist`() = runBlocking {
+        listOf(
+            emptyList(),
+            listOf(Podcast(Constants.LOCAL_PODCAST_FEED_URL, "Local", "Desc", "", ""))
+        ).forEach { podcasts ->
+            every { repository.allPodcasts } returns flowOf(podcasts)
+            val worker = TestListenableWorkerBuilder<HardRefreshWorker>(context)
+                .setWorkerFactory(object : androidx.work.WorkerFactory() {
+                    override fun createWorker(
+                        appContext: Context,
+                        workerClassName: String,
+                        workerParameters: androidx.work.WorkerParameters
+                    ): ListenableWorker {
+                        return HardRefreshWorker(appContext, workerParameters, repository, logManager)
+                    }
+                })
+                .build()
+
+            val result = worker.doWork()
+            assertEquals(ListenableWorker.Result.success(), result)
+        }
+
+        coVerify(exactly = 0) { repository.refreshPodcasts(any(), any(), any()) }
+        coVerify(exactly = 0) { repository.requeueMissingDownloads() }
     }
 }

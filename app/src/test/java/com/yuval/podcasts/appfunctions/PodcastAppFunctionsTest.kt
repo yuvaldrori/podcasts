@@ -128,7 +128,7 @@ class PodcastAppFunctionsTest {
     fun `skipBackward seeks backward with Constants duration`() = runTest {
         val result = appFunctions.skipBackward()
         verify { playerManager.seekBackward(Constants.SEEK_BACKWARD_MS) }
-        assertEquals("Skipped backward 15 seconds", result)
+        assertEquals("Skipped backward 30 seconds", result)
     }
 
     @Test

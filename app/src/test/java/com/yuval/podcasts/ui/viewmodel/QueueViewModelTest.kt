@@ -366,4 +366,77 @@ class QueueViewModelTest {
 
         uiStateJob.cancel()
     }
+
+    @Test
+    fun commitReorder_appliesDbUpdateThatArrivedWhileReorderWasInFlight() = runTest {
+        val podcast = Podcast("p1", "T", "D", "I", "W")
+        val ep1 = Episode("e1", "p1", "T1", "D1", "A1", null, null, 0L, 600L, 0, null, false, 0L, null)
+        val ep2 = Episode("e2", "p1", "T2", "D2", "A2", null, null, 0L, 600L, 0, null, false, 0L, null)
+        val ep3 = Episode("e3", "p1", "T3", "D3", "A3", null, null, 0L, 600L, 0, null, false, 0L, null)
+        listeningQueueFlow.value = listOf(
+            EpisodeWithPodcast(ep1, podcast),
+            EpisodeWithPodcast(ep2, podcast)
+        )
+
+        val uiStateJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+
+        viewModel.moveItem(0, 1)
+
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        coEvery { repository.reorderQueue(listOf("e2", "e1")) } coAnswers {
+            gate.await()
+        }
+
+        viewModel.commitReorder()
+        advanceUntilIdle()
+
+        // DB updates while reorderQueue is still suspended in flight
+        listeningQueueFlow.value = listOf(
+            EpisodeWithPodcast(ep2, podcast),
+            EpisodeWithPodcast(ep1, podcast),
+            EpisodeWithPodcast(ep3, podcast)
+        )
+        advanceUntilIdle()
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value as QueueUiState.Success
+        assertEquals(listOf("e2", "e1", "e3"), state.queue.map { it.episode.id })
+
+        uiStateJob.cancel()
+    }
+
+    @Test
+    fun commitReorder_stalePreReorderMetadataEmission_doesNotSnapBackToOldOrder() = runTest {
+        val podcast = Podcast("p1", "T", "D", "I", "W")
+        val ep1 = Episode("e1", "p1", "T1", "D1", "A1", null, null, 0L, 600L, 0, null, false, 0L, null)
+        val ep2 = Episode("e2", "p1", "T2", "D2", "A2", null, null, 0L, 600L, 0, null, false, 0L, null)
+        listeningQueueFlow.value = listOf(
+            EpisodeWithPodcast(ep1, podcast),
+            EpisodeWithPodcast(ep2, podcast)
+        )
+
+        val uiStateJob = backgroundScope.launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+
+        viewModel.moveItem(0, 1)
+
+        // Unrelated metadata update (e.g., 15s position save) arrives with pre-reorder DB order
+        listeningQueueFlow.value = listOf(
+            EpisodeWithPodcast(ep1.copy(lastPlayedPosition = 9000L), podcast),
+            EpisodeWithPodcast(ep2, podcast)
+        )
+        advanceUntilIdle()
+
+        viewModel.commitReorder()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value as QueueUiState.Success
+        assertEquals(listOf("e2", "e1"), state.queue.map { it.episode.id })
+        assertEquals(9000L, state.queue[1].episode.lastPlayedPosition)
+
+        uiStateJob.cancel()
+    }
 }

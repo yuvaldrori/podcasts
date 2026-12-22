@@ -31,7 +31,7 @@ data class PlayerUiState(
     val isConnected: Boolean = false,
     val currentPosition: Long = 0L,
     val duration: Long = 0L,
-    val playbackSpeed: Float = Constants.PLAYBACK_SPEED_NORMAL,
+    val playbackSpeed: Float = Constants.DEFAULT_PLAYBACK_SPEED,
     val currentEpisode: Episode? = null
 )
 
@@ -151,11 +151,13 @@ class PlayerViewModel @Inject constructor(
         startIndex: Int,
         startPositionMs: Long
     ) {
-        episodes.forEach { item ->
-            verifyAndEnqueueLocalFile(item.episode)
-        }
         withContext(mainDispatcher) {
             playerManager.playQueue(episodes, startIndex, startPositionMs)
+        }
+        if (episodes.any { it.episode.localFilePath != null }) {
+            viewModelScope.launch(ioDispatcher) {
+                repository.requeueMissingDownloads()
+            }
         }
     }
 

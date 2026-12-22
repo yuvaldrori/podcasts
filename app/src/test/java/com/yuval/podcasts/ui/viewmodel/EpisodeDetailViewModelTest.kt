@@ -44,7 +44,7 @@ class EpisodeDetailViewModelTest {
         val episodeWithPodcast = EpisodeWithPodcast(episode, podcast)
 
         every { repository.getEpisodeWithPodcastFlow("ep1") } returns flowOf(episodeWithPodcast)
-        every { repository.listeningQueue } returns flowOf(emptyList())
+        every { repository.isEpisodeInQueue("ep1") } returns flowOf(false)
         every { repository.getChapters(any()) } returns flowOf(emptyList())
         
         val viewModel = EpisodeDetailViewModel(repository, enqueueEpisodeUseCase, SavedStateHandle(mapOf("episodeId" to "ep1")), mainDispatcherRule.testDispatcher)
@@ -62,7 +62,7 @@ class EpisodeDetailViewModelTest {
         val episode = Episode("ep1", "url", "title", "desc", "url", null, null, 0L, 0L, 0, null, false, 0L, null)
         coEvery { enqueueEpisodeUseCase(episode) } returns Unit
         every { repository.getEpisodeWithPodcastFlow(any()) } returns flowOf(null)
-        every { repository.listeningQueue } returns flowOf(emptyList())
+        every { repository.isEpisodeInQueue("ep1") } returns flowOf(false)
         every { repository.getChapters(any()) } returns flowOf(emptyList())
 
         val viewModel = EpisodeDetailViewModel(repository, enqueueEpisodeUseCase, SavedStateHandle(mapOf("episodeId" to "ep1")), mainDispatcherRule.testDispatcher)
@@ -80,7 +80,7 @@ class EpisodeDetailViewModelTest {
         val episodeWithPodcast = EpisodeWithPodcast(episode, podcast)
 
         every { repository.getEpisodeWithPodcastFlow(any()) } returns flowOf(episodeWithPodcast)
-        every { repository.listeningQueue } returns flowOf(listOf(episodeWithPodcast))
+        every { repository.isEpisodeInQueue("ep1") } returns flowOf(true)
         every { repository.getChapters(any()) } returns flowOf(emptyList())
 
         val viewModel = EpisodeDetailViewModel(repository, enqueueEpisodeUseCase, SavedStateHandle(mapOf("episodeId" to "ep1")), mainDispatcherRule.testDispatcher)
@@ -94,11 +94,10 @@ class EpisodeDetailViewModelTest {
 
     @Test
     fun isInQueue_isFalseWhenEpisodeIsNotInQueue() = runTest {
-        val episodeInQueue = Episode("ep2", "url", "title", "desc", "url", null, null, 0L, 0L, 0, null, false, 0L, null)
         val podcast = Podcast("url", "podTitle", "podDesc", "img", "web")
         val activeEpisode = Episode("ep1", "url", "title", "desc", "url", null, null, 0L, 0L, 0, null, false, 0L, null)
         every { repository.getEpisodeWithPodcastFlow(any()) } returns flowOf(EpisodeWithPodcast(activeEpisode, podcast))
-        every { repository.listeningQueue } returns flowOf(listOf(EpisodeWithPodcast(episodeInQueue, podcast)))
+        every { repository.isEpisodeInQueue("ep1") } returns flowOf(false)
         every { repository.getChapters(any()) } returns flowOf(emptyList())
 
         val viewModel = EpisodeDetailViewModel(repository, enqueueEpisodeUseCase, SavedStateHandle(mapOf("episodeId" to "ep1")), mainDispatcherRule.testDispatcher)
@@ -118,7 +117,7 @@ class EpisodeDetailViewModelTest {
         val episodeWithPodcast = EpisodeWithPodcast(episode, podcast)
 
         every { repository.getEpisodeWithPodcastFlow("ep1") } returns flowOf(episodeWithPodcast)
-        every { repository.listeningQueue } returns flowOf(emptyList())
+        every { repository.isEpisodeInQueue("ep1") } returns flowOf(false)
         every { repository.getChapters(any()) } returns flowOf(emptyList())
 
         val viewModel = EpisodeDetailViewModel(repository, enqueueEpisodeUseCase, SavedStateHandle(mapOf("episodeId" to "ep1")), mainDispatcherRule.testDispatcher)
@@ -143,10 +142,10 @@ class EpisodeDetailViewModelTest {
         val episode = Episode("ep1", "url", "title", htmlDescription, "url", null, null, 0L, 0L, 0, null, false, 0L, null)
         val podcast = Podcast("url", "podTitle", "podDesc", "img", "web")
         val episodeWithPodcast = EpisodeWithPodcast(episode, podcast)
-        val queueFlow = kotlinx.coroutines.flow.MutableStateFlow<List<EpisodeWithPodcast>>(emptyList())
+        val inQueueFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
 
         every { repository.getEpisodeWithPodcastFlow("ep1") } returns flowOf(episodeWithPodcast)
-        every { repository.listeningQueue } returns queueFlow
+        every { repository.isEpisodeInQueue("ep1") } returns inQueueFlow
         every { repository.getChapters(any()) } returns flowOf(emptyList())
 
         val viewModel = EpisodeDetailViewModel(repository, enqueueEpisodeUseCase, SavedStateHandle(mapOf("episodeId" to "ep1")), mainDispatcherRule.testDispatcher)
@@ -155,7 +154,7 @@ class EpisodeDetailViewModelTest {
         advanceUntilIdle()
 
         val first = viewModel.uiState.value as EpisodeDetailUiState.Success
-        queueFlow.value = listOf(episodeWithPodcast)
+        inQueueFlow.value = true
         advanceUntilIdle()
         val second = viewModel.uiState.value as EpisodeDetailUiState.Success
 
@@ -164,6 +163,23 @@ class EpisodeDetailViewModelTest {
             first.annotatedDescription,
             second.annotatedDescription
         )
+        job.cancel()
+    }
+
+    @Test
+    fun init_checksQueueMembershipWithoutSubscribingToFullQueue() = runTest {
+        val episode = Episode("ep1", "url", "title", "desc", "url", null, null, 0L, 0L, 0, null, false, 0L, null)
+        val podcast = Podcast("url", "podTitle", "podDesc", "img", "web")
+        every { repository.getEpisodeWithPodcastFlow("ep1") } returns flowOf(EpisodeWithPodcast(episode, podcast))
+        every { repository.isEpisodeInQueue("ep1") } returns flowOf(false)
+        every { repository.getChapters(any()) } returns flowOf(emptyList())
+
+        val viewModel = EpisodeDetailViewModel(repository, enqueueEpisodeUseCase, SavedStateHandle(mapOf("episodeId" to "ep1")), mainDispatcherRule.testDispatcher)
+        val job = backgroundScope.launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+
+        io.mockk.verify(exactly = 0) { repository.listeningQueue }
+        io.mockk.verify(exactly = 1) { repository.isEpisodeInQueue("ep1") }
         job.cancel()
     }
 }

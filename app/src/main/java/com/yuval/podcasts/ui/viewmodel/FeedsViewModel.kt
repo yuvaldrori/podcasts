@@ -2,7 +2,6 @@ package com.yuval.podcasts.ui.viewmodel
 
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.asFlow
 import androidx.lifecycle.viewModelScope
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
@@ -26,10 +25,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+@Immutable
+data class RefreshUiState(
+    val isRefreshing: Boolean = false,
+    val refreshProgress: Pair<Int, Int>? = null
+)
 
 @Immutable
 sealed interface FeedsUiState {
@@ -54,29 +61,43 @@ class FeedsViewModel @Inject constructor(
 
     val downloadProgressMap: StateFlow<Map<String, Int>> = repository.downloadProgressMap
 
+    val refreshState: StateFlow<RefreshUiState> = workManager
+        .getWorkInfosForUniqueWorkFlow(Constants.WORK_NAME_SYNC_ALL)
+        .map { workInfos ->
+            val activeWorkInfo = workInfos.find {
+                it.state == WorkInfo.State.RUNNING ||
+                    it.state == WorkInfo.State.ENQUEUED
+            }
+            val progress = if (activeWorkInfo != null) {
+                val current = activeWorkInfo.progress.getInt(Constants.WORK_KEY_PROGRESS, 0)
+                val total = activeWorkInfo.progress.getInt(Constants.WORK_KEY_TOTAL, 0)
+                if (total > 0) current to total else null
+            } else {
+                null
+            }
+            RefreshUiState(
+                isRefreshing = activeWorkInfo != null,
+                refreshProgress = progress
+            )
+        }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(Constants.FLOW_STOP_TIMEOUT_MS),
+            initialValue = RefreshUiState()
+        )
+
     val uiState: StateFlow<FeedsUiState> = combine(
         repository.allPodcasts,
         repository.unplayedEpisodes,
-        workManager.getWorkInfosForUniqueWorkLiveData(Constants.WORK_NAME_SYNC_ALL).asFlow(),
+        refreshState,
         _errorMessage
-    ) { podcasts, episodes, workInfos, error ->
-        val activeWorkInfo = workInfos.find {
-            it.state == WorkInfo.State.RUNNING ||
-                it.state == WorkInfo.State.ENQUEUED
-        }
-        val isRefreshing = activeWorkInfo != null
-
-        val progress = if (activeWorkInfo != null) {
-            val current = activeWorkInfo.progress.getInt(Constants.WORK_KEY_PROGRESS, 0)
-            val total = activeWorkInfo.progress.getInt(Constants.WORK_KEY_TOTAL, 0)
-            if (total > 0) current to total else null
-        } else null
-
+    ) { podcasts, episodes, refresh, error ->
         FeedsUiState.Success(
             podcasts = podcasts.toImmutableList(),
             unplayedEpisodes = episodes.toImmutableList(),
-            isRefreshing = isRefreshing,
-            refreshProgress = progress,
+            isRefreshing = refresh.isRefreshing,
+            refreshProgress = refresh.refreshProgress,
             errorMessage = error
         )
     }.stateIn(

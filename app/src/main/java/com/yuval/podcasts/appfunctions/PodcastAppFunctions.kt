@@ -45,7 +45,7 @@ class PodcastAppFunctions @Inject constructor(
 
     fun skipBackward(): String {
         playerManager.seekBackward(Constants.SEEK_BACKWARD_MS)
-        return "Skipped backward 15 seconds"
+        return "Skipped backward 30 seconds"
     }
 
     fun nextEpisode(): String {
@@ -140,7 +140,7 @@ abstract class PodcastAppFunctionServiceEntryPoint : AppFunctionService() {
     suspend fun skipForward(): String = podcastAppFunctions.skipForward()
 
     /**
-     * Rewinds or jumps backward in the currently playing podcast episode by 15 seconds.
+     * Rewinds or jumps backward in the currently playing podcast episode by 30 seconds.
      * Use this to replay or go back to a portion of the podcast that was just missed.
      *
      * @return A status message confirming the skip backward action.

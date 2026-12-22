@@ -233,15 +233,6 @@ class PlaybackService : MediaLibraryService() {
         exoPlayer.setHandleAudioBecomingNoisy(true)
         exoPlayer.repeatMode = Player.REPEAT_MODE_OFF
 
-        serviceScope.launch(ioDispatcher) {
-            val speed = settingsRepository.getPlaybackSpeed()
-            val skipSilence = settingsRepository.isSkipSilenceEnabled()
-            withContext(mainDispatcher) {
-                exoPlayer.setPlaybackParameters(PlaybackParameters(speed))
-                exoPlayer.skipSilenceEnabled = skipSilence
-            }
-        }
-
         currentPlayer = exoPlayer
 
         val intent = Intent(this, MainActivity::class.java)
@@ -356,18 +347,44 @@ class PlaybackService : MediaLibraryService() {
         )
     }
 
+    private data class QueueItemSignature(
+        val id: String,
+        val title: String,
+        val audioUrl: String,
+        val localFilePath: String?,
+        val imageUrl: String?,
+        val podcastTitle: String,
+        val podcastImageUrl: String
+    )
+
     internal fun observeQueue() {
         serviceScope.launch {
             var isInitialEmission = true
+            var lastSyncedSignatures: List<QueueItemSignature>? = null
+            var lastSyncedActiveMediaId: String? = null
             queueDao.getQueueEpisodesWithPodcast().distinctUntilChanged().collect { queueWithPodcast ->
                 val episodes = queueWithPodcast.map { it.episode }
                 playerListener?.updateCachedPositions(episodes)
+
+                val signatures = queueWithPodcast.map { item ->
+                    QueueItemSignature(
+                        id = item.episode.id,
+                        title = item.episode.title,
+                        audioUrl = item.episode.audioUrl,
+                        localFilePath = item.episode.localFilePath,
+                        imageUrl = item.episode.imageUrl,
+                        podcastTitle = item.podcast.title,
+                        podcastImageUrl = item.podcast.imageUrl
+                    )
+                }
 
                 if (isInitialEmission) {
                     isInitialEmission = false
                     if (queueWithPodcast.isNotEmpty() && currentPlayer.mediaItemCount == 0) {
                         val resumption = withContext(ioDispatcher) { buildResumptionItems(queueWithPodcast) }
                         if (resumption.mediaItems.isNotEmpty()) {
+                            lastSyncedSignatures = signatures
+                            lastSyncedActiveMediaId = resumption.mediaItems.getOrNull(resumption.startIndex)?.mediaId
                             withContext(mainDispatcher) {
                                 if (currentPlayer.mediaItemCount == 0) {
                                     currentPlayer.setMediaItems(resumption.mediaItems, resumption.startIndex, resumption.startPositionMs)
@@ -377,8 +394,15 @@ class PlaybackService : MediaLibraryService() {
                             return@collect
                         }
                     }
+                } else {
+                    val activeMediaId = withContext(mainDispatcher) { currentPlayer.currentMediaItem?.mediaId }
+                    if (signatures == lastSyncedSignatures && activeMediaId == lastSyncedActiveMediaId) {
+                        return@collect
+                    }
+                    lastSyncedActiveMediaId = activeMediaId
                 }
 
+                lastSyncedSignatures = signatures
                 val mediaItems = withContext(ioDispatcher) {
                     queueWithPodcast.mapNotNull(MediaItemMapper::fromEpisodeWithPodcast)
                 }

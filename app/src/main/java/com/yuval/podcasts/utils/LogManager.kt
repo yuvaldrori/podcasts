@@ -37,7 +37,7 @@ class LogManager @Inject constructor(
     @param:ApplicationContext private val context: Context
 ) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private val logDir = File(context.filesDir, Constants.LOG_DIR_NAME).apply { if (!exists()) mkdirs() }
+    private val logDir = File(context.filesDir, Constants.LOG_DIR_NAME)
     private val activeLogFile = File(logDir, Constants.LOG_FILE_ACTIVE)
     private val previousLogFile = File(logDir, Constants.LOG_FILE_PREVIOUS)
     private val maxFileSize = Constants.MAX_LOG_FILE_SIZE
@@ -142,6 +142,7 @@ class LogManager @Inject constructor(
 
     private fun writePayloadLocked(payload: String, rotate: Boolean) {
         try {
+            if (!logDir.exists()) logDir.mkdirs()
             if (rotate) checkRotationLocked()
             activeLogFile.appendText(payload)
         } catch (e: Exception) {

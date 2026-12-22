@@ -261,11 +261,17 @@ class SettingsViewModel @Inject constructor(
 
     fun triggerInstall() {
         val ready = _appUpdateState.value as? AppUpdateState.ReadyToInstall ?: return
-        if (ready.apkFile.exists() && ready.apkFile.length() > 0L) {
-            _installApkTrigger.value = ready.apkFile
-        } else {
-            _appUpdateState.value = AppUpdateState.UpdateAvailable(ready.release)
-            downloadUpdate()
+        viewModelScope.launch {
+            val isValidApk = withContext(ioDispatcher) {
+                ready.apkFile.exists() && ready.apkFile.length() > 0L
+            }
+            if (_appUpdateState.value != ready) return@launch
+            if (isValidApk) {
+                _installApkTrigger.value = ready.apkFile
+            } else {
+                _appUpdateState.value = AppUpdateState.UpdateAvailable(ready.release)
+                downloadUpdate()
+            }
         }
     }
 

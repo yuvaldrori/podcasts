@@ -47,14 +47,19 @@ class QueueViewModel @Inject constructor(
 
     private var isDragging = false
     private var reorderJob: Job? = null
+    private var pendingDbQueue: ImmutableList<EpisodeWithPodcast>? = null
     private val isReordering: Boolean
         get() = isDragging || reorderJob?.isActive == true
 
     init {
         viewModelScope.launch {
             repository.listeningQueue.collect { dbQueue ->
-                if (!isReordering) {
-                    _queue.value = dbQueue.toImmutableList()
+                val immutableQueue = dbQueue.toImmutableList()
+                if (isReordering) {
+                    pendingDbQueue = immutableQueue
+                } else {
+                    pendingDbQueue = null
+                    _queue.value = immutableQueue
                 }
             }
         }
@@ -149,8 +154,20 @@ class QueueViewModel @Inject constructor(
         reorderJob = viewModelScope.launch {
             try {
                 repository.reorderQueue(targetIds)
+                if (!isDragging) {
+                    pendingDbQueue?.let { latest ->
+                        val byId = latest.associateBy { it.episode.id }
+                        _queue.value = if (byId.size == targetIds.size && targetIds.all { it in byId }) {
+                            targetIds.map { byId.getValue(it) }.toImmutableList()
+                        } else {
+                            latest
+                        }
+                        pendingDbQueue = null
+                    }
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                pendingDbQueue = null
                 _queue.value = repository.listeningQueue.first().toImmutableList()
             }
         }

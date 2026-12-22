@@ -21,6 +21,7 @@ import com.yuval.podcasts.utils.LogManager
 import com.yuval.podcasts.work.DownloadCoordinator
 import io.mockk.*
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import com.yuval.podcasts.data.network.PodcastApi
 import com.yuval.podcasts.data.network.RssParser
@@ -215,6 +216,37 @@ class PodcastRepositoryTest {
             assertFalse("Downloaded local file must be deleted on unsubscribe", tempFile.exists())
         } finally {
             tempFile.delete()
+        }
+    }
+
+    @Test
+    fun unsubscribePodcast_deletesChaptersBeforeEpisodesInTransaction() = runTest {
+        val feedUrl = "http://test.com/feed"
+        val ep = Episode("ep1", feedUrl, "E1", "D", "A", null, null, 0L, 0L, 0, null, false, 0L)
+        coEvery { episodeDao.getEpisodesForPodcastSync(feedUrl) } returns listOf(ep)
+
+        var insideTransaction = false
+        var chapterDeleteInsideTx = false
+        val txSlot = slot<suspend () -> Any>()
+        coEvery { database.withTransaction(capture(txSlot)) } coAnswers {
+            insideTransaction = true
+            try {
+                txSlot.captured.invoke()
+            } finally {
+                insideTransaction = false
+            }
+        }
+        coEvery { chapterDao.deleteChaptersByPodcast(feedUrl) } answers {
+            chapterDeleteInsideTx = insideTransaction
+        }
+
+        repository.unsubscribePodcast(feedUrl)
+
+        org.junit.Assert.assertTrue("deleteChaptersByPodcast must run inside withTransaction", chapterDeleteInsideTx)
+        coVerifyOrder {
+            chapterDao.deleteChaptersByPodcast(feedUrl)
+            episodeDao.deleteEpisodesByPodcast(feedUrl)
+            podcastDao.deletePodcast(feedUrl)
         }
     }
 
@@ -566,6 +598,17 @@ class PodcastRepositoryTest {
             RefreshResult(newEpisodes = 2, attemptedFeeds = 3, failedFeeds = 1, unchangedFeeds = 1),
             result
         )
+    }
+
+    @Test
+    fun getPodcastFlow_deduplicatesConsecutiveIdenticalEmissions() = runTest {
+        val podcast = Podcast("url1", "Title", "Desc", "Img", "Web")
+        every { podcastDao.getPodcastFlow("url1") } returns flowOf(podcast, podcast)
+
+        val emissions = repository.getPodcastFlow("url1").toList()
+
+        assertEquals(1, emissions.size)
+        assertEquals(podcast, emissions.single())
     }
 
     private fun testEpisode(id: String, feedUrl: String, pubDate: Long): Episode =

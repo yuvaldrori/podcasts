@@ -68,4 +68,38 @@ class PlayerManagerInitializationTest {
             playerManager.release()
         }
     }
+
+    @Test
+    fun initialize_afterFailure_allowsRetryAndSucceeds() = runTest {
+        val context = mockk<Context>(relaxed = true)
+        val settingsRepository = mockk<SettingsRepository>(relaxed = true)
+        every { settingsRepository.playbackSpeedFlow } returns MutableStateFlow(2.0f)
+        val logManager = mockk<LogManager>(relaxed = true)
+        val testDispatcher = UnconfinedTestDispatcher(testScheduler)
+        val playerManager = PlayerManager(context, settingsRepository, testDispatcher, testDispatcher, logManager)
+
+        try {
+            val failedFuture = com.google.common.util.concurrent.SettableFuture.create<MediaBrowser>()
+            failedFuture.setException(RuntimeException("Connection failed"))
+
+            val browser = mockk<MediaBrowser>(relaxed = true)
+            val successFuture = com.google.common.util.concurrent.SettableFuture.create<MediaBrowser>()
+            successFuture.set(browser)
+
+            var callCount = 0
+            playerManager.browserFutureFactory = {
+                callCount++
+                if (callCount == 1) failedFuture else successFuture
+            }
+
+            playerManager.initialize()
+            assertEquals(false, playerManager.isInitialized.value)
+
+            playerManager.initialize()
+            assertEquals(2, callCount)
+            assertEquals(true, playerManager.isInitialized.value)
+        } finally {
+            playerManager.release()
+        }
+    }
 }

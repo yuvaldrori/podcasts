@@ -19,9 +19,20 @@ interface ChapterDao {
     @Query("DELETE FROM chapters WHERE episodeId IN (:episodeIds)")
     suspend fun deleteChaptersBulk(episodeIds: List<String>)
 
+    @Query("DELETE FROM chapters WHERE episodeId IN (SELECT id FROM episodes WHERE podcastFeedUrl = :feedUrl)")
+    suspend fun deleteChaptersByPodcast(feedUrl: String)
+
     @Transaction
     suspend fun updateChaptersBulk(episodeIds: List<String>, chapters: List<Chapter>) {
-        deleteChaptersBulk(episodeIds)
-        insertChapters(chapters)
+        episodeIds.chunked(DELETE_CHUNK_SIZE).forEach { chunk ->
+            deleteChaptersBulk(chunk)
+        }
+        if (chapters.isNotEmpty()) {
+            insertChapters(chapters)
+        }
+    }
+
+    companion object {
+        private const val DELETE_CHUNK_SIZE = 500
     }
 }

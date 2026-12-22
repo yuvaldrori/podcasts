@@ -89,4 +89,49 @@ class ChapterDaoTest {
         assertEquals("Keep Me", ep2Results[0].title)
         assertEquals(500L, ep2Results[0].startTimeMs)
     }
+
+    @Test
+    fun deleteChaptersByPodcast_deletesOnlyTargetPodcastChapters() = runBlocking {
+        val ep1 = Episode("ep1", "feed1", "T1", "D", "A", null, null, 0L, 0L, 0, null, false, 0L, null)
+        val ep2 = Episode("ep2", "feed2", "T2", "D", "A", null, null, 0L, 0L, 0, null, false, 0L, null)
+        episodeDao.insertEpisodes(listOf(ep1, ep2))
+
+        chapterDao.insertChapters(
+            listOf(
+                Chapter(episodeId = "ep1", title = "C1", startTimeMs = 0),
+                Chapter(episodeId = "ep2", title = "C2", startTimeMs = 0)
+            )
+        )
+
+        chapterDao.deleteChaptersByPodcast("feed1")
+
+        assertEquals(0, chapterDao.getChaptersForEpisode("ep1").first().size)
+        assertEquals(1, chapterDao.getChaptersForEpisode("ep2").first().size)
+    }
+
+    @Test
+    fun updateChaptersBulk_withOverThousandEpisodes_chunksDeletesAndHandlesEmptyChapters() = runBlocking {
+        val episodeIds = (0 until 1050).map { "ep_$it" }
+        val episodes = episodeIds.map { id ->
+            Episode(id, "feed1", "Title $id", "D", "A", null, null, 0L, 0L, 0, null, false, 0L, null)
+        }
+        val otherEpisode = Episode("other_ep", "feed2", "Other", "D", "A", null, null, 0L, 0L, 0, null, false, 0L, null)
+        episodeDao.insertEpisodes(episodes + otherEpisode)
+
+        chapterDao.insertChapters(
+            listOf(
+                Chapter(episodeId = "ep_0", title = "First", startTimeMs = 0),
+                Chapter(episodeId = "ep_500", title = "Middle", startTimeMs = 100),
+                Chapter(episodeId = "ep_1049", title = "Last", startTimeMs = 200),
+                Chapter(episodeId = "other_ep", title = "Keep", startTimeMs = 300)
+            )
+        )
+
+        chapterDao.updateChaptersBulk(episodeIds, emptyList())
+
+        assertEquals(0, chapterDao.getChaptersForEpisode("ep_0").first().size)
+        assertEquals(0, chapterDao.getChaptersForEpisode("ep_500").first().size)
+        assertEquals(0, chapterDao.getChaptersForEpisode("ep_1049").first().size)
+        assertEquals(1, chapterDao.getChaptersForEpisode("other_ep").first().size)
+    }
 }

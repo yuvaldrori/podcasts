@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.yuval.podcasts.di.IoDispatcher
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -31,13 +32,19 @@ class LocalMediaDataSource @Inject constructor(
         try {
             // 1. Copy the file to internal storage
             val rawFileName = getFileName(uri) ?: "imported_audio_${System.currentTimeMillis()}.mp3"
-            val sanitizedFileName = rawFileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            val sanitizedFileName = INVALID_FILENAME_CHARS_REGEX.replace(rawFileName, "_")
             val destDir = File(context.filesDir, Constants.LOCAL_UPLOAD_DIR_NAME).apply { mkdirs() }
-            val destFile = File(destDir, sanitizedFileName)
+            val destDirCanonical = destDir.canonicalPath + File.separator
+            val baseDestFile = File(destDir, sanitizedFileName)
             
             // Ensure the destination is actually inside the expected directory (path traversal check)
-            if (!destFile.canonicalPath.startsWith(destDir.canonicalPath + File.separator)) {
+            if (!baseDestFile.canonicalPath.startsWith(destDirCanonical)) {
                 throw SecurityException("Invalid filename: $sanitizedFileName")
+            }
+
+            val destFile = resolveUniqueFile(destDir, sanitizedFileName)
+            if (!destFile.canonicalPath.startsWith(destDirCanonical)) {
+                throw SecurityException("Invalid filename: ${destFile.name}")
             }
 
             context.contentResolver.openInputStream(uri)?.use { input ->
@@ -63,7 +70,7 @@ class LocalMediaDataSource @Inject constructor(
 
             // 3. Clean up title using Regex if it's just the filename (basic AI fallback)
             val cleanTitle = if (title == sanitizedFileName.substringBeforeLast(".")) {
-                title.replace(Regex("[-_]"), " ").replace(Regex("([a-z])([A-Z]+)"), "$1 $2")
+                title.replace(SEPARATOR_CHARS_REGEX, " ").replace(CAMEL_CASE_BOUNDARY_REGEX, "$1 $2")
             } else {
                 title
             }
@@ -71,16 +78,35 @@ class LocalMediaDataSource @Inject constructor(
             val description = "$artist • ${formatFileSize(destFile.length())}"
 
             Result.success(LocalMediaMetadata(cleanTitle, artist, durationSecs, description, destFile))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             logManager.e("LocalMediaDataSource", "Failed to copy or extract metadata from URI: $uri", mapOf("error" to e.message.toString()))
             Result.failure(e)
         }
     }
 
+    private fun resolveUniqueFile(destDir: File, sanitizedFileName: String): File {
+        val candidate = File(destDir, sanitizedFileName)
+        if (!candidate.exists()) return candidate
+
+        val dotIndex = sanitizedFileName.lastIndexOf('.')
+        val hasExtension = dotIndex > 0
+        val baseName = if (hasExtension) sanitizedFileName.substring(0, dotIndex) else sanitizedFileName
+        val extension = if (hasExtension) sanitizedFileName.substring(dotIndex) else ""
+
+        var suffix = 1
+        while (true) {
+            val numbered = File(destDir, "${baseName}_${suffix}${extension}")
+            if (!numbered.exists()) return numbered
+            suffix++
+        }
+    }
+
     private fun getFileName(uri: Uri): String? {
         var result: String? = null
         if (uri.scheme == "content") {
-            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                     if (nameIndex != -1) {
@@ -98,5 +124,11 @@ class LocalMediaDataSource @Inject constructor(
     private fun formatFileSize(sizeBytes: Long): String {
         val mb = sizeBytes.toDouble() / Constants.BYTES_PER_MB.toDouble()
         return String.format(java.util.Locale.US, "%.1f MB", mb)
+    }
+
+    private companion object {
+        val INVALID_FILENAME_CHARS_REGEX = Regex("[^a-zA-Z0-9._-]")
+        val SEPARATOR_CHARS_REGEX = Regex("[-_]")
+        val CAMEL_CASE_BOUNDARY_REGEX = Regex("([a-z])([A-Z]+)")
     }
 }

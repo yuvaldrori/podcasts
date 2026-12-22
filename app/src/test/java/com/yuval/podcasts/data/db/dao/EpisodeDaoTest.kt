@@ -332,4 +332,61 @@ class EpisodeDaoTest {
         assertEquals(DownloadStatus.NOT_DOWNLOADED.value, fetchedUnqueued?.downloadStatus)
         assertEquals("/keep/path.mp3", fetchedUnqueued?.localFilePath)
     }
+
+    @Test
+    fun syncNetworkEpisodes_unchangedEpisodes_performsNoDatabaseWrites() = runBlocking {
+        val podcast = Podcast("url1", "P1", "D1", "I1", "W1")
+        podcastDao.insertPodcast(podcast)
+
+        val networkEp = com.yuval.podcasts.data.db.entity.NetworkEpisode(
+            id = "ep1",
+            podcastFeedUrl = "url1",
+            title = "Title",
+            description = "Desc",
+            audioUrl = "https://example.com/audio.mp3",
+            imageUrl = null,
+            episodeWebLink = null,
+            pubDate = 1000L,
+            duration = 100L
+        )
+        episodeDao.syncNetworkEpisodes(listOf(networkEp))
+
+        fun readTotalChanges(): Int =
+            database.openHelper.writableDatabase.query("SELECT total_changes()").use { cursor ->
+                cursor.moveToFirst()
+                cursor.getInt(0)
+            }
+
+        val changesBeforeResync = readTotalChanges()
+        val newCount = episodeDao.syncNetworkEpisodes(listOf(networkEp))
+        val changesAfterResync = readTotalChanges()
+
+        assertEquals(0, newCount)
+        assertEquals("Unchanged episodes should not trigger DB writes", changesBeforeResync, changesAfterResync)
+
+        val updatedCount = episodeDao.syncNetworkEpisodes(listOf(networkEp.copy(title = "New Title")))
+        val changesAfterUpdate = readTotalChanges()
+
+        assertEquals(0, updatedCount)
+        assertEquals("Modified episode must trigger DB write", true, changesAfterUpdate > changesAfterResync)
+        assertEquals("New Title", episodeDao.getEpisodeById("ep1")?.title)
+    }
+
+    @Test
+    fun getEpisodesForPodcast_usesCompositeIndexWithoutTempBTree() = runBlocking {
+        val details = mutableListOf<String>()
+        database.openHelper.writableDatabase
+            .query("EXPLAIN QUERY PLAN SELECT * FROM episodes WHERE podcastFeedUrl = 'url1' ORDER BY pubDate DESC")
+            .use { cursor ->
+                val detailIdx = cursor.getColumnIndexOrThrow("detail")
+                while (cursor.moveToNext()) {
+                    details.add(cursor.getString(detailIdx))
+                }
+            }
+
+        org.junit.Assert.assertFalse(
+            "Query plan must use composite index without temp B-tree sort, got: $details",
+            details.any { it.contains("USE TEMP B-TREE", ignoreCase = true) }
+        )
+    }
 }

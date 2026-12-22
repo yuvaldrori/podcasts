@@ -20,9 +20,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -64,9 +62,7 @@ class EpisodeDetailViewModel @Inject constructor(
         }
         .drop(1)
 
-    private val isInQueueFlow = repository.listeningQueue
-        .map { queue -> queue.any { it.episode.id == episodeId } }
-        .distinctUntilChanged()
+    private val isInQueueFlow = repository.isEpisodeInQueue(episodeId)
 
     val uiState: StateFlow<EpisodeDetailUiState> = combine(
         episodeWithParsedDescription,

@@ -23,6 +23,9 @@ interface QueueDao {
     @Query("SELECT COUNT(*) FROM queue")
     fun getQueueCount(): Flow<Int>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM queue WHERE episodeId = :episodeId)")
+    fun isEpisodeInQueue(episodeId: String): Flow<Boolean>
+
     @Query("""
         SELECT episodes.* FROM episodes 
         INNER JOIN queue ON episodes.id = queue.episodeId 

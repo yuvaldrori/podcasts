@@ -412,4 +412,53 @@ class SettingsViewModelTest {
         assertEquals(listOf("No handler"), error.args.toList())
         job.cancel()
     }
+
+    @Test
+    fun triggerInstall_defersApkExistenceCheckToIoDispatcher() = runTest {
+        val ioDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(
+            kotlinx.coroutines.test.TestCoroutineScheduler()
+        )
+        val vm = SettingsViewModel(
+            context = context,
+            repository = repository,
+            workManager = workManager,
+            opmlManager = opmlManager,
+            importLocalFileUseCase = importLocalFileUseCase,
+            appUpdateManager = appUpdateManager,
+            logManager = logManager,
+            ioDispatcher = ioDispatcher
+        )
+        val release = sampleRelease()
+        val fakeApk = File.createTempFile("podcasts-io", ".apk").apply {
+            writeText("apk-content")
+            deleteOnExit()
+        }
+        try {
+            coEvery { appUpdateManager.checkForUpdate(any(), any()) } returns UpdateCheckResult.UpdateAvailable(release)
+            coEvery { appUpdateManager.downloadApk(release, any()) } returns fakeApk
+            val job = backgroundScope.launch { vm.uiState.collect {} }
+
+            vm.checkForUpdates()
+            ioDispatcher.scheduler.advanceUntilIdle()
+            advanceUntilIdle()
+            vm.downloadUpdate()
+            ioDispatcher.scheduler.advanceUntilIdle()
+            advanceUntilIdle()
+            vm.onInstallLaunched()
+            advanceUntilIdle()
+            assertNull(vm.uiState.value.installApkTrigger)
+
+            vm.triggerInstall()
+            advanceUntilIdle()
+            // Before ioDispatcher executes, the file check must not have completed on main.
+            assertNull(vm.uiState.value.installApkTrigger)
+
+            ioDispatcher.scheduler.advanceUntilIdle()
+            advanceUntilIdle()
+            assertEquals(fakeApk, vm.uiState.value.installApkTrigger)
+            job.cancel()
+        } finally {
+            fakeApk.delete()
+        }
+    }
 }

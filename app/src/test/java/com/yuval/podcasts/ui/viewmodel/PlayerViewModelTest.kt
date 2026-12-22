@@ -217,4 +217,25 @@ class PlayerViewModelTest {
         }
         verify(exactly = 0) { playerManager.playQueue(any(), any(), any()) }
     }
+
+    @Test
+    fun `playQueue starts playback immediately without blocking on missing file requeue`() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        coEvery { repository.requeueMissingDownloads() } coAnswers { gate.await() }
+
+        val podcast = Podcast("feed1", "Podcast Title", "Desc", "https://podcast.art/cover.png", "https://web.url")
+        val ep = Episode("ep1", "feed1", "Ep 1", "Desc", "http://host/1.mp3", null, null, 0L, 0L, 2, "/nonexistent/ep1.mp3", false, 0L)
+        val queue = listOf(EpisodeWithPodcast(ep, podcast))
+
+        viewModel.playQueue(queue, 0, 0L)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { playerManager.playQueue(queue, 0, 0L) }
+        coVerify(exactly = 0) { enqueueEpisodeUseCase(any()) }
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { repository.requeueMissingDownloads() }
+    }
 }

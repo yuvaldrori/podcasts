@@ -55,11 +55,16 @@ interface EpisodeDao {
                 if (existing == null) {
                     newEpisodesCount++
                 }
-                episodesToUpsert.add(networkEp.mergeWithLocal(existing))
+                val merged = networkEp.mergeWithLocal(existing)
+                if (merged != existing) {
+                    episodesToUpsert.add(merged)
+                }
             }
         }
 
-        upsertEpisodes(episodesToUpsert)
+        if (episodesToUpsert.isNotEmpty()) {
+            upsertEpisodes(episodesToUpsert)
+        }
         return newEpisodesCount
     }
 

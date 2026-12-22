@@ -5,7 +5,6 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import coil.ImageLoader
@@ -62,22 +61,10 @@ class PodcastApplication : Application(), Configuration.Provider, ImageLoaderFac
     }
 
     private fun scheduleHardRefresh() {
-        val constraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
-            .setRequiresBatteryNotLow(true)
-            .build()
-
-        val hardRefreshRequest = PeriodicWorkRequestBuilder<HardRefreshWorker>(
-            Constants.PERIODIC_HARD_REFRESH_INTERVAL_DAYS,
-            TimeUnit.DAYS
-        )
-            .setConstraints(constraints)
-            .build()
-
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             Constants.WORK_NAME_HARD_REFRESH_ALL,
-            ExistingPeriodicWorkPolicy.KEEP,
-            hardRefreshRequest
+            ExistingPeriodicWorkPolicy.UPDATE,
+            HardRefreshWorker.createPeriodicWorkRequest()
         )
     }
 

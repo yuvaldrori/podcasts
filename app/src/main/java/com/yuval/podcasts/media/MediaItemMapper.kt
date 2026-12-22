@@ -46,7 +46,7 @@ object MediaItemMapper {
             .setDisplayTitle(title)
             .setArtist(artist)
             .setAlbumTitle(albumTitle)
-            .setArtworkUri(artworkUrl?.toUri())
+            .setArtworkUri(artworkUrl?.takeIf { it.isNotBlank() }?.toUri())
             .setIsPlayable(true)
             .setIsBrowsable(false)
             .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
@@ -76,7 +76,7 @@ object MediaItemMapper {
                 title = ep.title,
                 artist = podcastTitle ?: ep.podcastFeedUrl,
                 albumTitle = podcastTitle,
-                artworkUrl = ep.imageUrl ?: podcastImageUrl
+                artworkUrl = ep.imageUrl?.takeIf { it.isNotBlank() } ?: podcastImageUrl
             )
         } catch (_: Exception) {
             null

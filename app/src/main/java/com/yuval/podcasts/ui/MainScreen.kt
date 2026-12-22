@@ -74,9 +74,9 @@ fun MainScreen(
     val newEpisodeCount by navBadgeViewModel.newEpisodeCount.collectAsStateWithLifecycle()
 
     val feedsViewModel: FeedsViewModel = hiltViewModel()
-    val feedsUiState by feedsViewModel.uiState.collectAsStateWithLifecycle()
-    val isRefreshing = (feedsUiState as? FeedsUiState.Success)?.isRefreshing ?: false
-    val refreshProgress = (feedsUiState as? FeedsUiState.Success)?.refreshProgress
+    val refreshState by feedsViewModel.refreshState.collectAsStateWithLifecycle()
+    val isRefreshing = refreshState.isRefreshing
+    val refreshProgress = refreshState.refreshProgress
     val onRefreshAll = remember(feedsViewModel) { { feedsViewModel.refreshAll() } }
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -218,6 +218,7 @@ fun MainScreen(
                     )
                 }
                 composable<NewEpisodesScreenRoute> {
+                    val feedsUiState by feedsViewModel.uiState.collectAsStateWithLifecycle()
                     val feedsDownloadProgressMap by feedsViewModel.downloadProgressMap.collectAsStateWithLifecycle()
                     NewEpisodesScreen(
                         uiState = feedsUiState,
@@ -234,6 +235,7 @@ fun MainScreen(
                     )
                 }
                 composable<SubscriptionsScreenRoute> {
+                    val feedsUiState by feedsViewModel.uiState.collectAsStateWithLifecycle()
                     SubscriptionsScreen(
                         podcasts = (feedsUiState as? FeedsUiState.Success)?.podcasts ?: persistentListOf(),
                         onPodcastClick = { feedUrl ->

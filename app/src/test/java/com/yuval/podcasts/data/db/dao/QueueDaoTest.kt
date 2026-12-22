@@ -3,6 +3,7 @@ package com.yuval.podcasts.data.db.dao
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import app.cash.turbine.test
 import com.yuval.podcasts.data.db.AppDatabase
 import com.yuval.podcasts.data.db.entity.Episode
 import com.yuval.podcasts.data.db.entity.Podcast
@@ -138,5 +139,26 @@ class QueueDaoTest {
         assertEquals("https://podcast.art/img.jpg", joinedQueue[0].podcast.imageUrl)
         assertEquals("ep1", joinedQueue[1].episode.id)
         assertEquals("https://podcast.art/img.jpg", joinedQueue[1].podcast.imageUrl)
+    }
+
+    @Test
+    fun isEpisodeInQueue_tracksMembershipReactively() = runBlocking {
+        val podcast = Podcast("url1", "P1", "D1", "I1", "W1")
+        podcastDao.insertPodcast(podcast)
+        episodeDao.insertEpisodes(
+            listOf(Episode("ep1", "url1", "E1", "D", "A", null, null, 1000L, 0L, 0, null, false, 0L, null))
+        )
+
+        queueDao.isEpisodeInQueue("ep1").test {
+            assertEquals(false, awaitItem())
+
+            queueDao.updateQueue(listOf(QueueState("ep1", 0)))
+            assertEquals(true, awaitItem())
+
+            queueDao.removeFromQueue("ep1")
+            assertEquals(false, awaitItem())
+
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 }

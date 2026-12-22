@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.*
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import com.yuval.podcasts.data.Constants
@@ -53,11 +54,13 @@ class SettingsRepository @Inject constructor(
         .map { preferences ->
             preferences[PreferencesKeys.SKIP_SILENCE] ?: DEFAULT_SKIP_SILENCE
         }
+        .distinctUntilChanged()
 
     val playbackSpeedFlow: Flow<Float> = dataStore.data
         .map { preferences ->
             preferences[PreferencesKeys.PLAYBACK_SPEED] ?: DEFAULT_PLAYBACK_SPEED
         }
+        .distinctUntilChanged()
 
     suspend fun isVolumeBoostEnabled(): Boolean = dataStore.data.first()[PreferencesKeys.VOLUME_BOOST] ?: DEFAULT_VOLUME_BOOST
 
@@ -67,4 +70,5 @@ class SettingsRepository @Inject constructor(
         .map { preferences ->
             preferences[PreferencesKeys.VOLUME_BOOST] ?: DEFAULT_VOLUME_BOOST
         }
+        .distinctUntilChanged()
 }

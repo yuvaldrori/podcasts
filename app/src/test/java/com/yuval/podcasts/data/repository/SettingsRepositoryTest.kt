@@ -8,6 +8,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -83,5 +84,31 @@ class SettingsRepositoryTest {
     fun volumeBoostFlow_emitsInitialValue() = testScope.runTest {
         val enabled = settingsRepository.volumeBoostFlow.first()
         assertEquals(true, enabled)
+    }
+
+    @Test
+    fun preferenceFlows_doNotReEmitWhenLastPlayedEpisodeIdChanges() = testScope.runTest {
+        val speedEmissions = mutableListOf<Float>()
+        val skipSilenceEmissions = mutableListOf<Boolean>()
+        val volumeBoostEmissions = mutableListOf<Boolean>()
+
+        val speedJob = backgroundScope.launch { settingsRepository.playbackSpeedFlow.collect { speedEmissions.add(it) } }
+        val skipJob = backgroundScope.launch { settingsRepository.skipSilenceFlow.collect { skipSilenceEmissions.add(it) } }
+        val boostJob = backgroundScope.launch { settingsRepository.volumeBoostFlow.collect { volumeBoostEmissions.add(it) } }
+
+        testScheduler.advanceUntilIdle()
+
+        settingsRepository.saveLastPlayedEpisodeId("ep1")
+        testScheduler.advanceUntilIdle()
+        settingsRepository.saveLastPlayedEpisodeId("ep2")
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(1, speedEmissions.size)
+        assertEquals(1, skipSilenceEmissions.size)
+        assertEquals(1, volumeBoostEmissions.size)
+
+        speedJob.cancel()
+        skipJob.cancel()
+        boostJob.cancel()
     }
 }

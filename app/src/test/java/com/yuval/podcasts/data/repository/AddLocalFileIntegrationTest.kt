@@ -91,7 +91,7 @@ class AddLocalFileIntegrationTest {
         val uri = mockk<Uri>()
         every { uri.scheme } returns "content"
         val cursor = mockk<Cursor>(relaxed = true)
-        every { contentResolver.query(uri, null, null, null, null) } returns cursor
+        every { contentResolver.query(uri, any(), null, null, null) } returns cursor
         every { cursor.moveToFirst() } returns true
         every { cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME) } returns 0
         every { cursor.getString(0) } returns fileName

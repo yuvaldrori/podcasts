@@ -52,6 +52,11 @@ class PlayerManager @Inject constructor(
     private var controllerFuture: ListenableFuture<MediaBrowser>? = null
     private var controller: MediaBrowser? = null
 
+    internal var browserFutureFactory: () -> ListenableFuture<MediaBrowser> = {
+        val sessionToken = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+        MediaBrowser.Builder(context, sessionToken).buildAsync()
+    }
+
     private val _isPlaying = MutableStateFlow(false)
     val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
 
@@ -73,8 +78,9 @@ class PlayerManager @Inject constructor(
     private val _duration = MutableStateFlow(0L)
     val duration: StateFlow<Long> = _duration.asStateFlow()
 
-    private val _playbackSpeed = MutableStateFlow(Constants.PLAYBACK_SPEED_NORMAL)
+    private val _playbackSpeed = MutableStateFlow(Constants.DEFAULT_PLAYBACK_SPEED)
     val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
+    private var hasLoadedSpeedFromSettings = false
 
     private val _currentMediaId = MutableStateFlow<String?>(null)
     val currentMediaId: StateFlow<String?> = _currentMediaId.asStateFlow()
@@ -94,6 +100,7 @@ class PlayerManager @Inject constructor(
     init {
         scope.launch {
             settingsRepository.playbackSpeedFlow.collect { speed ->
+                hasLoadedSpeedFromSettings = true
                 _playbackSpeed.value = speed
                 controller?.setPlaybackParameters(PlaybackParameters(speed))
             }
@@ -104,8 +111,7 @@ class PlayerManager @Inject constructor(
         if (controllerFuture != null) return
         logManager.i("PlayerManager", "Initializing MediaBrowser")
 
-        val sessionToken = SessionToken(context, ComponentName(context, PlaybackService::class.java))
-        val future = MediaBrowser.Builder(context, sessionToken).buildAsync()
+        val future = browserFutureFactory()
         controllerFuture = future
 
         scope.launch {
@@ -114,7 +120,11 @@ class PlayerManager @Inject constructor(
                 setupControllerListener()
                 _isInitialized.value = true
                 logManager.i("PlayerManager", "MediaBrowser initialized")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                if (controllerFuture === future) controllerFuture = null
+                throw e
             } catch (e: Exception) {
+                if (controllerFuture === future) controllerFuture = null
                 logManager.e("PlayerManager", "Failed to initialize MediaBrowser", mapOf("error" to e.message.toString()))
             }
         }
@@ -193,8 +203,11 @@ class PlayerManager @Inject constructor(
         })
 
         updatePlayingState(player)
-        val currentSpeed = _playbackSpeed.value
-        player.setPlaybackParameters(PlaybackParameters(currentSpeed))
+        if (hasLoadedSpeedFromSettings) {
+            player.setPlaybackParameters(PlaybackParameters(_playbackSpeed.value))
+        } else {
+            _playbackSpeed.update { player.playbackParameters.speed }
+        }
         _duration.update { player.duration.coerceAtLeast(0L) }
         _currentMediaId.update { player.currentMediaItem?.mediaId }
         _currentPosition.update { player.currentPosition }
@@ -241,20 +254,38 @@ class PlayerManager @Inject constructor(
     ) {
         if (episodes.isEmpty() || startIndex !in episodes.indices) return
         val currentEp = episodes[startIndex].episode
+        val previousMediaId = _currentMediaId.value
+        val previousPosition = _currentPosition.value
         _currentMediaId.update { currentEp.id }
         _currentPosition.update { startPositionMs }
 
         scope.launch {
-            val browser = awaitController()
-            browser?.let {
-                val mediaItems = withContext(ioDispatcher) {
-                    episodes.mapNotNull(MediaItemMapper::fromEpisodeWithPodcast)
+            val browser = awaitController() ?: return@launch
+            val mapped = withContext(ioDispatcher) {
+                episodes.mapNotNull { item ->
+                    MediaItemMapper.fromEpisodeWithPodcast(item)?.let { item.episode to it }
                 }
-                it.setMediaItems(mediaItems, startIndex, startPositionMs)
-                it.prepare()
-                logManager.i("PlayerManager", "Starting queue playback at $startIndex")
-                it.play()
             }
+            if (mapped.isEmpty()) {
+                _currentMediaId.update { previousMediaId }
+                _currentPosition.update { previousPosition }
+                return@launch
+            }
+            val matchedIndex = mapped.indexOfFirst { it.first.id == currentEp.id }
+            val alignedStartIndex = if (matchedIndex != -1) matchedIndex else 0
+            val effectiveStartPositionMs = if (matchedIndex != -1) {
+                startPositionMs
+            } else {
+                mapped[0].first.lastPlayedPosition.coerceAtLeast(0L)
+            }
+            if (matchedIndex == -1) {
+                _currentMediaId.update { mapped[0].first.id }
+                _currentPosition.update { effectiveStartPositionMs }
+            }
+            browser.setMediaItems(mapped.map { it.second }, alignedStartIndex, effectiveStartPositionMs)
+            browser.prepare()
+            logManager.i("PlayerManager", "Starting queue playback at $alignedStartIndex")
+            browser.play()
         }
     }
 
