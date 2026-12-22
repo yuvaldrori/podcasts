@@ -71,4 +71,41 @@ class StorageUtilsTest {
 
         assertEquals(File(File(filesDir, "podcasts"), StorageUtils.getFileName(episodeId)).absolutePath, file.absolutePath)
     }
+
+    @Test
+    fun getFileName_preservesSupportedAudioExtensionsAndFallsBackToMp3() {
+        val episodeId = "ep_ext"
+        val base = StorageUtils.getFileName(episodeId).removeSuffix(".mp3")
+
+        assertEquals("$base.m4a", StorageUtils.getFileName(episodeId, "https://example.com/audio.m4a"))
+        assertEquals("$base.m4a", StorageUtils.getFileName(episodeId, "https://example.com/audio.mp4?token=1#t=10"))
+        assertEquals("$base.m4a", StorageUtils.getFileName(episodeId, "  https://example.com/audio.m4a?x=1  "))
+        assertEquals("$base.m4a", StorageUtils.getFileName(episodeId, "https://example.com/AUDIO.M4A?sig=abc"))
+        assertEquals("$base.aac", StorageUtils.getFileName(episodeId, "https://example.com/audio.aac"))
+        assertEquals("$base.ogg", StorageUtils.getFileName(episodeId, "https://example.com/audio.ogg"))
+        assertEquals("$base.ogg", StorageUtils.getFileName(episodeId, "https://example.com/audio.oga"))
+        assertEquals("$base.opus", StorageUtils.getFileName(episodeId, "https://example.com/audio.opus"))
+        assertEquals("$base.wav", StorageUtils.getFileName(episodeId, "https://example.com/audio.wav"))
+        assertEquals("$base.flac", StorageUtils.getFileName(episodeId, "https://example.com/audio.flac"))
+
+        assertEquals("$base.mp3", StorageUtils.getFileName(episodeId, null))
+        assertEquals("$base.mp3", StorageUtils.getFileName(episodeId, ""))
+        assertEquals("$base.mp3", StorageUtils.getFileName(episodeId, "   "))
+        assertEquals("$base.mp3", StorageUtils.getFileName(episodeId, "https://example.com/audio"))
+        assertEquals("$base.mp3", StorageUtils.getFileName(episodeId, "https://example.com/audio.unknown"))
+    }
+
+    @Test
+    fun getFileForEpisode_preservesAudioExtensionFromUrl() {
+        val episodeId = "test_ep_m4a"
+        val audioUrl = "https://example.com/podcast/ep.m4a?utm_source=rss"
+
+        val file = StorageUtils.getFileForEpisode(context, episodeId, audioUrl)
+
+        assertTrue(file.name.endsWith(".m4a"))
+        assertEquals(
+            File(File(filesDir, "podcasts"), StorageUtils.getFileName(episodeId, audioUrl)).absolutePath,
+            file.absolutePath
+        )
+    }
 }

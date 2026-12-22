@@ -134,4 +134,94 @@ class ChapterDaoTest {
         assertEquals(0, chapterDao.getChaptersForEpisode("ep_1049").first().size)
         assertEquals(1, chapterDao.getChaptersForEpisode("other_ep").first().size)
     }
+
+    @Test
+    fun updateChaptersBulk_skipsWritesWhenChaptersUnchanged() = runBlocking {
+        val ep1 = Episode("ep1", "f", "T1", "D", "A", null, null, 0L, 0L, 0, null, false, 0L, null)
+        val ep2 = Episode("ep2", "f", "T2", "D", "A", null, null, 0L, 0L, 0, null, false, 0L, null)
+        episodeDao.insertEpisodes(listOf(ep1, ep2))
+
+        chapterDao.insertChapters(
+            listOf(
+                Chapter(episodeId = "ep1", title = "Intro", startTimeMs = 0),
+                Chapter(episodeId = "ep1", title = "Topic", startTimeMs = 1000, url = "https://example.com"),
+                Chapter(episodeId = "ep2", title = "Keep", startTimeMs = 500)
+            )
+        )
+
+        val initialEp1Ids = chapterDao.getChaptersForEpisode("ep1").first().map { it.id }
+        val initialEp2Ids = chapterDao.getChaptersForEpisode("ep2").first().map { it.id }
+
+        // Pass identical content with ep1 chapters in reverse order (id = 0L)
+        chapterDao.updateChaptersBulk(
+            listOf("ep1", "ep2"),
+            listOf(
+                Chapter(episodeId = "ep1", title = "Topic", startTimeMs = 1000, url = "https://example.com"),
+                Chapter(episodeId = "ep1", title = "Intro", startTimeMs = 0),
+                Chapter(episodeId = "ep2", title = "Keep", startTimeMs = 500)
+            )
+        )
+
+        assertEquals(initialEp1Ids, chapterDao.getChaptersForEpisode("ep1").first().map { it.id })
+        assertEquals(initialEp2Ids, chapterDao.getChaptersForEpisode("ep2").first().map { it.id })
+
+        // Now modify only ep1's chapter; ep2's row ID must remain unchanged
+        chapterDao.updateChaptersBulk(
+            listOf("ep1", "ep2"),
+            listOf(
+                Chapter(episodeId = "ep1", title = "Intro Updated", startTimeMs = 0),
+                Chapter(episodeId = "ep1", title = "Topic", startTimeMs = 1000, url = "https://example.com"),
+                Chapter(episodeId = "ep2", title = "Keep", startTimeMs = 500)
+            )
+        )
+
+        val updatedEp1 = chapterDao.getChaptersForEpisode("ep1").first()
+        assertEquals("Intro Updated", updatedEp1[0].title)
+        assertEquals(initialEp2Ids, chapterDao.getChaptersForEpisode("ep2").first().map { it.id })
+    }
+
+    @Test
+    fun updateChaptersBulk_skipsWritesWhenBothExistingAndIncomingAreEmpty() = runBlocking {
+        val ep1 = Episode("ep1", "f", "T1", "D", "A", null, null, 0L, 0L, 0, null, false, 0L, null)
+        val ep2 = Episode("ep2", "f", "T2", "D", "A", null, null, 0L, 0L, 0, null, false, 0L, null)
+        episodeDao.insertEpisodes(listOf(ep1, ep2))
+
+        val spyDao = io.mockk.spyk(chapterDao)
+        spyDao.updateChaptersBulk(listOf("ep1"), emptyList())
+        spyDao.updateChaptersBulk(emptyList(), emptyList())
+
+        assertEquals(0, chapterDao.getChaptersForEpisode("ep1").first().size)
+        io.mockk.coVerify(exactly = 0) { spyDao.deleteChaptersBulk(any()) }
+        io.mockk.coVerify(exactly = 0) { spyDao.insertChapters(any()) }
+
+        // Positive control verifying the spy intercepts Room DAO calls
+        chapterDao.insertChapters(listOf(Chapter(episodeId = "ep2", title = "Existing", startTimeMs = 0)))
+        spyDao.updateChaptersBulk(listOf("ep2"), emptyList())
+        io.mockk.coVerify(exactly = 1) { spyDao.deleteChaptersBulk(listOf("ep2")) }
+        assertEquals(0, chapterDao.getChaptersForEpisode("ep2").first().size)
+    }
+
+    @Test
+    fun updateChaptersBulk_handlesNullVsEmptyUrlWithoutSpuriousRewrite() = runBlocking {
+        val ep1 = Episode("ep1", "f", "T1", "D", "A", null, null, 0L, 0L, 0, null, false, 0L, null)
+        episodeDao.insertEpisodes(listOf(ep1))
+
+        chapterDao.insertChapters(
+            listOf(
+                Chapter(episodeId = "ep1", title = "Dup", startTimeMs = 1000, url = null),
+                Chapter(episodeId = "ep1", title = "Dup", startTimeMs = 1000, url = "")
+            )
+        )
+        val initialIds = chapterDao.getChaptersForEpisode("ep1").first().map { it.id }
+
+        chapterDao.updateChaptersBulk(
+            listOf("ep1"),
+            listOf(
+                Chapter(episodeId = "ep1", title = "Dup", startTimeMs = 1000, url = ""),
+                Chapter(episodeId = "ep1", title = "Dup", startTimeMs = 1000, url = null)
+            )
+        )
+
+        assertEquals(initialIds, chapterDao.getChaptersForEpisode("ep1").first().map { it.id })
+    }
 }

@@ -106,4 +106,83 @@ class CleanupWorkerTest {
         assertFalse("Orphan .mp3 file should be deleted", orphanFile.exists())
         assertFalse("Orphan .part file should be deleted", orphanPartFile.exists())
     }
+
+    @Test
+    fun doWork_preservesM4aPartAndLegacyLocalFilePathAndDeletesOrphanM4a() = runBlocking {
+        val downloadingM4aId = "downloading_m4a_1"
+        val downloadingM4aUrl = "https://example.com/ep1.m4a?token=1"
+        val legacyM4aId = "legacy_m4a_2"
+        val legacyM4aUrl = "https://example.com/ep2.m4a"
+        val currentM4aId = "current_m4a_3"
+        val currentM4aUrl = "https://example.com/ep3.m4a"
+
+        val downloadsDir = StorageUtils.getDownloadsDir(context)
+        downloadsDir.mkdirs()
+
+        val activeM4aPartFile = File(downloadsDir, "${StorageUtils.getFileName(downloadingM4aId, downloadingM4aUrl)}.part")
+            .apply { createNewFile() }
+        val legacyMp3File = File(downloadsDir, StorageUtils.getFileName(legacyM4aId))
+            .apply { createNewFile() }
+        val currentM4aFile = File(downloadsDir, StorageUtils.getFileName(currentM4aId, currentM4aUrl))
+            .apply { createNewFile() }
+        val staleLegacyMp3ForCurrentM4a = File(downloadsDir, StorageUtils.getFileName(currentM4aId))
+            .apply { createNewFile() }
+        val orphanM4aFile = File(downloadsDir, "orphan_ep.m4a").apply { createNewFile() }
+        val orphanM4aPartFile = File(downloadsDir, "orphan_ep_2.m4a.part").apply { createNewFile() }
+
+        val downloadingM4aEpisode = Episode(
+            id = downloadingM4aId, podcastFeedUrl = "feed", title = "Downloading M4A", description = "desc",
+            audioUrl = downloadingM4aUrl, imageUrl = null, episodeWebLink = null, pubDate = 0L,
+            duration = 1000L, downloadStatus = DownloadStatus.DOWNLOADING.value,
+            localFilePath = null, isPlayed = false, lastPlayedPosition = 0L, completedAt = null
+        )
+        val legacyM4aEpisode = Episode(
+            id = legacyM4aId, podcastFeedUrl = "feed", title = "Legacy M4A", description = "desc",
+            audioUrl = legacyM4aUrl, imageUrl = null, episodeWebLink = null, pubDate = 0L,
+            duration = 1000L, downloadStatus = DownloadStatus.DOWNLOADED.value,
+            localFilePath = legacyMp3File.absolutePath, isPlayed = false, lastPlayedPosition = 0L, completedAt = null
+        )
+        val currentM4aEpisode = Episode(
+            id = currentM4aId, podcastFeedUrl = "feed", title = "Current M4A", description = "desc",
+            audioUrl = currentM4aUrl, imageUrl = null, episodeWebLink = null, pubDate = 0L,
+            duration = 1000L, downloadStatus = DownloadStatus.DOWNLOADED.value,
+            localFilePath = currentM4aFile.absolutePath, isPlayed = false, lastPlayedPosition = 0L, completedAt = null
+        )
+
+        coEvery { queueDao.getQueueEpisodesSync() } returns emptyList()
+        coEvery { episodeDao.getDownloadedOrDownloadingEpisodes() } returns listOf(
+            downloadingM4aEpisode,
+            legacyM4aEpisode,
+            currentM4aEpisode
+        )
+
+        val worker = TestListenableWorkerBuilder<CleanupWorker>(context)
+            .setWorkerFactory(object : WorkerFactory() {
+                override fun createWorker(
+                    appContext: Context,
+                    workerClassName: String,
+                    workerParameters: WorkerParameters
+                ): ListenableWorker {
+                    return CleanupWorker(
+                        appContext,
+                        workerParameters,
+                        queueDao,
+                        episodeDao,
+                        logManager,
+                        Dispatchers.Unconfined
+                    )
+                }
+            })
+            .build()
+
+        val result = worker.doWork()
+
+        assertEquals(ListenableWorker.Result.success(), result)
+        assertTrue("Active downloading .m4a.part file should remain on disk", activeM4aPartFile.exists())
+        assertTrue("Legacy .mp3 download for .m4a episode referenced by localFilePath should remain on disk", legacyMp3File.exists())
+        assertTrue("Current .m4a download should remain on disk", currentM4aFile.exists())
+        assertFalse("Stale legacy .mp3 for an episode already saved as .m4a should be deleted", staleLegacyMp3ForCurrentM4a.exists())
+        assertFalse("Orphan .m4a file should be deleted", orphanM4aFile.exists())
+        assertFalse("Orphan .m4a.part file should be deleted", orphanM4aPartFile.exists())
+    }
 }

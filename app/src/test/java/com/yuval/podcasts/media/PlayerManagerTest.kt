@@ -505,5 +505,35 @@ class PlayerManagerTest {
             io.mockk.unmockkObject(MediaItemMapper)
         }
     }
+
+    @Test
+    fun onPlayWhenReadyChanged_logsInfoOnTransitionAndDebugOnRedundantSameValue() {
+        every { mediaController.playWhenReady } returns false
+
+        val setupMethod = PlayerManager::class.java.getDeclaredMethod("setupControllerListener")
+        setupMethod.isAccessible = true
+        setupMethod.invoke(playerManager)
+
+        val listenerSlot = io.mockk.slot<Player.Listener>()
+        verify { mediaController.addListener(capture(listenerSlot)) }
+
+        // Immediate redundant false right after init (seeded from player.playWhenReady = false)
+        listenerSlot.captured.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
+        listenerSlot.captured.onPlayWhenReadyChanged(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        // Redundant true -> true
+        listenerSlot.captured.onPlayWhenReadyChanged(true, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
+        listenerSlot.captured.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        listenerSlot.captured.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
+        listenerSlot.captured.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
+
+        verify(exactly = 1) { logManager.i("PlayerManager", "playWhenReady changed to true, reason 1") }
+        verify(exactly = 0) { logManager.i("PlayerManager", "playWhenReady changed to true, reason 2") }
+        verify(exactly = 1) { logManager.d("PlayerManager", "playWhenReady changed to true, reason 2") }
+        verify(exactly = 1) { logManager.i("PlayerManager", "playWhenReady changed to false, reason 1") }
+        verify(exactly = 0) { logManager.i("PlayerManager", "playWhenReady changed to false, reason 3") }
+        verify(exactly = 0) { logManager.i("PlayerManager", "playWhenReady changed to false, reason 2") }
+        verify(exactly = 2) { logManager.d("PlayerManager", "playWhenReady changed to false, reason 3") }
+        verify(exactly = 1) { logManager.d("PlayerManager", "playWhenReady changed to false, reason 2") }
+    }
 }
 

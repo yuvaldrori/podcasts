@@ -536,6 +536,56 @@ class PodcastRepositoryTest {
     }
 
     @Test
+    fun fetchAndStorePodcast_when200OkAndPodcastMetadataUnchanged_skipsInsertPodcast() = runBlocking {
+        val feedUrl = "http://example.com/feed"
+        val existingPodcast = Podcast(feedUrl, "Title", "Desc", "Img", "Web", etag = "\"etag_1\"", lastModified = "lm_1")
+        coEvery { podcastDao.getPodcast(feedUrl) } returns existingPodcast
+
+        val parsedPodcast = Podcast(feedUrl, "Title", "Desc", "Img", "Web")
+        val episodes = listOf(NetworkEpisodeWithChapters(com.yuval.podcasts.data.db.entity.NetworkEpisode("ep1", feedUrl, "Ep1", "Desc", "audio", null, null, 0L, 0L), emptyList()))
+        stubFetchPodcastData(feedUrl, ParsedPodcast(parsedPodcast, episodes), etag = "\"etag_1\"", lastModified = "lm_1")
+
+        repository.fetchAndStorePodcast(feedUrl)
+
+        coVerify(exactly = 0) { podcastDao.insertPodcast(any()) }
+        coVerify(exactly = 1) { episodeDao.syncNetworkEpisodes(any()) }
+        coVerify(exactly = 1) { chapterDao.updateChaptersBulk(any(), any()) }
+    }
+
+    @Test
+    fun fetchAndStorePodcast_whenUnsubscribedDuringRefresh_skipsAllDbWrites() = runBlocking {
+        val feedUrl = "http://example.com/feed"
+        val existingPodcast = Podcast(feedUrl, "Title", "Desc", "Img", "Web", etag = "\"etag_1\"", lastModified = "lm_1")
+        coEvery { podcastDao.getPodcast(feedUrl) } returns existingPodcast andThen null
+
+        val parsedPodcast = Podcast(feedUrl, "Title", "Desc", "Img", "Web")
+        val episodes = listOf(NetworkEpisodeWithChapters(com.yuval.podcasts.data.db.entity.NetworkEpisode("ep1", feedUrl, "Ep1", "Desc", "audio", null, null, 0L, 0L), emptyList()))
+        stubFetchPodcastData(feedUrl, ParsedPodcast(parsedPodcast, episodes), etag = "\"etag_1\"", lastModified = "lm_1")
+
+        val count = repository.fetchAndStorePodcast(feedUrl)
+
+        assertEquals(0, count)
+        coVerify(exactly = 0) { podcastDao.insertPodcast(any()) }
+        coVerify(exactly = 0) { episodeDao.syncNetworkEpisodes(any()) }
+        coVerify(exactly = 0) { chapterDao.updateChaptersBulk(any(), any()) }
+    }
+
+    @Test
+    fun fetchAndStorePodcast_whenMetadataChangesWithSameValidators_insertsPodcast() = runBlocking {
+        val feedUrl = "http://example.com/feed"
+        val existingPodcast = Podcast(feedUrl, "Old Title", "Desc", "Img", "Web", etag = "\"etag_1\"", lastModified = "lm_1")
+        coEvery { podcastDao.getPodcast(feedUrl) } returns existingPodcast
+
+        val parsedPodcast = Podcast(feedUrl, "New Title", "Desc", "Img", "Web")
+        val episodes = listOf(NetworkEpisodeWithChapters(com.yuval.podcasts.data.db.entity.NetworkEpisode("ep1", feedUrl, "Ep1", "Desc", "audio", null, null, 0L, 0L), emptyList()))
+        stubFetchPodcastData(feedUrl, ParsedPodcast(parsedPodcast, episodes), etag = "\"etag_1\"", lastModified = "lm_1")
+
+        repository.fetchAndStorePodcast(feedUrl)
+
+        coVerify(exactly = 1) { podcastDao.insertPodcast(match { it.title == "New Title" }) }
+    }
+
+    @Test
     fun fetchAndStorePodcast_whenLocalSubscription_skipsNetworkAndReturnsZero() = runBlocking {
         val count = repository.fetchAndStorePodcast(com.yuval.podcasts.data.Constants.LOCAL_PODCAST_FEED_URL)
 

@@ -14,6 +14,7 @@ import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
+import java.io.File
 
 @HiltWorker
 class CleanupWorker @AssistedInject constructor(
@@ -37,8 +38,13 @@ class CleanupWorker @AssistedInject constructor(
             val queuedEpisodes = queueDao.getQueueEpisodesSync()
             val downloadedOrDownloadingEpisodes = episodeDao.getDownloadedOrDownloadingEpisodes()
             
-            val validEpisodeIds = (queuedEpisodes.map { it.id } + downloadedOrDownloadingEpisodes.map { it.id }).toSet()
-            val validNames = validEpisodeIds.map { StorageUtils.getFileName(it) }.toSet()
+            val activeEpisodes = queuedEpisodes + downloadedOrDownloadingEpisodes
+            val validNames = buildSet {
+                for (episode in activeEpisodes) {
+                    add(StorageUtils.getFileName(episode.id, episode.audioUrl))
+                    episode.localFilePath?.let { File(it).name }?.takeIf { it.isNotEmpty() }?.let(::add)
+                }
+            }
 
             var deletedCount = 0
             for (file in files) {

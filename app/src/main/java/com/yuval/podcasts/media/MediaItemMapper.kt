@@ -8,18 +8,16 @@ import androidx.media3.common.MimeTypes
 import com.yuval.podcasts.data.Constants
 import com.yuval.podcasts.data.db.entity.Episode
 import com.yuval.podcasts.data.db.entity.EpisodeWithPodcast
-import java.util.Locale
+import com.yuval.podcasts.utils.StorageUtils
 
 object MediaItemMapper {
     fun inferAudioMimeType(urlOrPath: String?): String {
-        if (urlOrPath.isNullOrBlank()) return MimeTypes.AUDIO_MPEG
-        val cleanPath = urlOrPath.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
-        return when {
-            cleanPath.endsWith(".m4a") || cleanPath.endsWith(".mp4") -> MimeTypes.AUDIO_MP4
-            cleanPath.endsWith(".aac") -> MimeTypes.AUDIO_AAC
-            cleanPath.endsWith(".ogg") || cleanPath.endsWith(".oga") || cleanPath.endsWith(".opus") -> MimeTypes.AUDIO_OGG
-            cleanPath.endsWith(".wav") -> MimeTypes.AUDIO_WAV
-            cleanPath.endsWith(".flac") -> MimeTypes.AUDIO_FLAC
+        return when (StorageUtils.inferFileExtension(urlOrPath)) {
+            "m4a" -> MimeTypes.AUDIO_MP4
+            "aac" -> MimeTypes.AUDIO_AAC
+            "ogg", "opus" -> MimeTypes.AUDIO_OGG
+            "wav" -> MimeTypes.AUDIO_WAV
+            "flac" -> MimeTypes.AUDIO_FLAC
             else -> MimeTypes.AUDIO_MPEG
         }
     }

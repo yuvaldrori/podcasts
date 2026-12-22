@@ -1239,4 +1239,30 @@ class DownloadWorkerStreamTest {
         assertFalse("Orphan output file must be deleted when updateDownloadStatusAfterSuccess affects 0 rows", outputFile.exists())
         assertEquals(null, downloadProgressTracker.progressMap.value[episodeId])
     }
+
+    @Test
+    fun downloadWorker_preservesM4aExtensionFromAudioUrl(): Unit = runBlocking {
+        val m4aUrl = "https://example.com/episode.m4a?token=1"
+        val ep = testEpisode(episodeId, audioUrl = m4aUrl)
+        coEvery { queueDao.getQueueEpisodesSync() } returns listOf(ep) andThen emptyList()
+        stubSuccessfulResponse(ByteArray(128))
+
+        val worker = createWorker()
+        every { worker.isStopped } returns false
+
+        val result = worker.doWork()
+
+        assertEquals(ListenableWorker.Result.success(), result)
+        val expectedFile = StorageUtils.getFileForEpisode(context, episodeId, m4aUrl)
+        assertTrue("Saved file should end with .m4a", expectedFile.name.endsWith(".m4a"))
+        assertTrue("Downloaded .m4a file should exist on disk", expectedFile.exists())
+        coVerify {
+            episodeDao.updateDownloadStatusAfterSuccess(
+                episodeId,
+                DownloadStatus.DOWNLOADED.value,
+                expectedFile.absolutePath,
+                DownloadStatus.DOWNLOADING.value
+            )
+        }
+    }
 }

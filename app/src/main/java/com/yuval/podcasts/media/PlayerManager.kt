@@ -141,6 +141,7 @@ class PlayerManager @Inject constructor(
 
     private fun setupControllerListener() {
         val player = controller ?: return
+        var lastLoggedPlayWhenReady = player.playWhenReady
 
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -150,7 +151,13 @@ class PlayerManager @Inject constructor(
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 updatePlayingState(player)
-                logManager.i("PlayerManager", "playWhenReady changed to $playWhenReady, reason $reason")
+                val message = "playWhenReady changed to $playWhenReady, reason $reason"
+                if (lastLoggedPlayWhenReady != playWhenReady) {
+                    lastLoggedPlayWhenReady = playWhenReady
+                    logManager.i("PlayerManager", message)
+                } else {
+                    logManager.d("PlayerManager", message)
+                }
             }
 
             override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {

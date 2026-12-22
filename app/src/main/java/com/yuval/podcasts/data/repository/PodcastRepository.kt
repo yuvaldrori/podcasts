@@ -158,7 +158,13 @@ class DefaultPodcastRepository @Inject constructor(
                     )
 
                     val count = database.withTransaction {
-                        podcastDao.insertPodcast(updatedPodcast)
+                        val currentPodcast = podcastDao.getPodcast(feedUrl)
+                        if (existingPodcast != null && currentPodcast == null) {
+                            return@withTransaction 0
+                        }
+                        if (updatedPodcast != currentPodcast) {
+                            podcastDao.insertPodcast(updatedPodcast)
+                        }
 
                         val networkEpisodes = parsed.episodes.map { it.episode }
                         val newCount = episodeDao.syncNetworkEpisodes(networkEpisodes)

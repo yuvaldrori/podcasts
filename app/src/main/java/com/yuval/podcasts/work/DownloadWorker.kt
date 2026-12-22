@@ -171,7 +171,7 @@ class DownloadWorker @AssistedInject constructor(
 
         logManager.i("DownloadWorker", "Starting download for $episodeId: ${episode.audioUrl}")
 
-        val outputFile = StorageUtils.getFileForEpisode(appContext, episodeId)
+        val outputFile = StorageUtils.getFileForEpisode(appContext, episodeId, episode.audioUrl)
         val partFile = File(outputFile.absolutePath + ".part")
         var renamedToOutput = false
 
